@@ -64,6 +64,11 @@ data class BangumiEpisodesFetchResult(
   val complete: Boolean,
 )
 
+data class BangumiConnectionTestResult(
+  val elapsedMs: Long,
+  val authChecked: Boolean,
+)
+
 class BangumiApi(
   private val json: Json,
   private val baseUrlProvider: () -> String = { DEFAULT_API_BASE },
@@ -82,7 +87,8 @@ class BangumiApi(
     if (!token.isNullOrBlank()) put("Authorization", "Bearer ${token.trim()}")
   }
 
-  suspend fun testConnection(): Result<Long> {
+  suspend fun testConnection(token: String? = null): Result<BangumiConnectionTestResult> {
+    val cleanToken = token?.trim()?.takeIf { it.isNotEmpty() }
     val startMs = System.currentTimeMillis()
     val resp = PorcelainHttpClient.request(
       method = "GET",
@@ -91,24 +97,92 @@ class BangumiApi(
       retries = 0,
     )
     val elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
-    if (!resp.isSuccessful) {
-      return Result.failure(IllegalStateException(extractError(resp.code, resp.body, resp.error)))
+    val validReadJson = resp.isSuccessful &&
+      runCatching { json.parseToJsonElement(resp.body).jsonObject["id"] != null }.getOrDefault(false)
+    if (!validReadJson) {
+      if (resp.code == 0 || resp.code >= 500 || resp.code == 404) {
+        val legacyResp = PorcelainHttpClient.request(
+          method = "GET",
+          url = "$apiBase/subject/400602/ep",
+          headers = headers(null),
+          retries = 0,
+        )
+        val validLegacy = legacyResp.isSuccessful &&
+          runCatching { json.parseToJsonElement(legacyResp.body).jsonObject["id"] != null }.getOrDefault(false)
+        if (validLegacy) {
+          return Result.failure(
+            IllegalStateException("仅旧版只读接口可用（v0 返回 ${extractError(resp.code, resp.body, resp.error)}），当前无法写入同步"),
+          )
+        }
+      }
+      val msg = if (resp.isSuccessful) {
+        "目标地址未返回有效的 Bangumi API 数据"
+      } else {
+        extractError(resp.code, resp.body, resp.error)
+      }
+      return Result.failure(IllegalStateException(msg))
     }
-    val validJson = runCatching { json.parseToJsonElement(resp.body).jsonObject["id"] != null }.getOrDefault(false)
-    return if (validJson) {
-      Result.success(elapsedMs)
+
+    // Verify Authorization forwarding & token validity when logged in
+    if (cleanToken != null) {
+      val meResp = PorcelainHttpClient.request(
+        method = "GET",
+        url = "$apiBase/v0/me",
+        headers = headers(cleanToken),
+        retries = 0,
+      )
+      if (meResp.code == 401) {
+        return Result.failure(IllegalStateException("只读接口正常，但 Token 无效或被镜像站剥离（HTTP 401）"))
+      }
+      val validUser = meResp.isSuccessful &&
+        runCatching { !json.parseToJsonElement(meResp.body).jsonObject["username"]?.jsonPrimitive?.contentOrNull.isNullOrBlank() }
+          .getOrDefault(false)
+      if (!validUser) {
+        return Result.failure(
+          IllegalStateException("只读接口正常，但登录态检测失败（${extractError(meResp.code, meResp.body, meResp.error)}）"),
+        )
+      }
+    }
+
+    // Zero-mutation PUT probe on non-existent episode_id=0 to verify write-path support
+    val writeResp = PorcelainHttpClient.request(
+      method = "PUT",
+      url = "$apiBase/v0/users/-/collections/-/episodes/0",
+      headers = headers(cleanToken),
+      jsonBody = """{"type":2}""",
+      retries = 0,
+    )
+    val writeOk = if (cleanToken != null) {
+      writeResp.code == 400 || writeResp.code == 404
     } else {
-      Result.failure(IllegalStateException("目标地址未返回有效的 Bangumi API 数据"))
+      writeResp.code == 400 || writeResp.code == 401 || writeResp.code == 404
     }
+    if (!writeOk) {
+      val errMsg = when {
+        writeResp.code == 405 -> "只读接口正常，但该站点禁止 PUT 写入，无法同步进度（HTTP 405）"
+        writeResp.code == 401 && cleanToken != null -> "只读接口正常，但写入接口鉴权失败（HTTP 401）"
+        writeResp.code == 403 -> "只读接口正常，但写入请求被拒绝（HTTP 403）"
+        else -> "只读接口正常，但写入同步接口异常（${extractError(writeResp.code, writeResp.body, writeResp.error)}）"
+      }
+      return Result.failure(IllegalStateException(errMsg))
+    }
+
+    return Result.success(BangumiConnectionTestResult(elapsedMs = elapsedMs, authChecked = cleanToken != null))
   }
 
   private fun extractError(code: Int, body: String, fallback: String?): String {
     if (code == 0) return fallback ?: "网络请求失败，请检查网络或代理"
     if (code == 401) return "Token 无效或已过期，请重新生成"
+    if (code == 405) return "当前镜像站不支持写入同步（HTTP 405）"
+    if (code in setOf(301, 302, 303, 307, 308)) return fallback ?: "服务器返回重定向（HTTP $code），请填写最终镜像地址"
     val parsed = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
     val msg = parsed?.get("description")?.jsonPrimitive?.contentOrNull
       ?: parsed?.get("message")?.jsonPrimitive?.contentOrNull
-    return msg?.takeIf { it.isNotBlank() } ?: "HTTP $code"
+    if (code == 403) {
+      return msg?.takeIf { it.isNotBlank() }?.let { "访问被拒绝（HTTP 403：$it）" }
+        ?: "访问被拒绝（HTTP 403，可能被镜像站或防火墙拦截）"
+    }
+    return msg?.takeIf { it.isNotBlank() } ?: fallback ?: "HTTP $code"
   }
 
   suspend fun verifyToken(token: String): Result<BangumiUser> {
@@ -160,6 +234,10 @@ class BangumiApi(
         retries = 1,
       )
     }
+    if (!resp.isSuccessful && (resp.code == 0 || resp.code >= 500 || resp.code == 404)) {
+      val legacy = searchSubjectsLegacy(q, token)
+      if (legacy != null) return Result.success(legacy)
+    }
     if (!resp.isSuccessful) {
       return Result.failure(IllegalStateException(extractError(resp.code, resp.body, resp.error)))
     }
@@ -177,6 +255,57 @@ class BangumiApi(
       out.add(BangumiSubject(id = id, name = name, nameCn = nameCn, date = date, eps = eps))
     }
     return Result.success(out)
+  }
+
+  private suspend fun searchSubjectsLegacy(keyword: String, token: String?): List<BangumiSubject>? {
+    val encoded = URLEncoder.encode(keyword, "UTF-8").replace("+", "%20")
+    val url = "$apiBase/search/subject/$encoded?type=2&responseGroup=small&max_results=12"
+    var resp = PorcelainHttpClient.request(method = "GET", url = url, headers = headers(token), retries = 1)
+    if (resp.code == 401 && !token.isNullOrBlank()) {
+      resp = PorcelainHttpClient.request(method = "GET", url = url, headers = headers(null), retries = 1)
+    }
+    if (!resp.isSuccessful) return null
+    val root = runCatching { json.parseToJsonElement(resp.body).jsonObject }.getOrNull() ?: return null
+    val list = root["list"] as? JsonArray ?: return emptyList()
+    val out = ArrayList<BangumiSubject>(list.size)
+    for (el in list) {
+      val obj = el as? JsonObject ?: continue
+      val id = obj["id"]?.jsonPrimitive?.intOrNull ?: continue
+      val name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+      val nameCn = obj["name_cn"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { name }
+      val date = obj["air_date"]?.jsonPrimitive?.contentOrNull.orEmpty()
+      val eps = obj["eps_count"]?.jsonPrimitive?.intOrNull ?: obj["eps"]?.jsonPrimitive?.intOrNull ?: 0
+      out.add(BangumiSubject(id = id, name = name, nameCn = nameCn, date = date, eps = eps))
+    }
+    return out
+  }
+
+  private suspend fun fetchEpisodesLegacy(subjectId: Int, token: String?): BangumiEpisodesFetchResult? {
+    val url = "$apiBase/subject/$subjectId/ep"
+    var resp = PorcelainHttpClient.request(method = "GET", url = url, headers = headers(token), retries = 1)
+    if (resp.code == 401 && !token.isNullOrBlank()) {
+      resp = PorcelainHttpClient.request(method = "GET", url = url, headers = headers(null), retries = 1)
+    }
+    if (!resp.isSuccessful) return null
+    val root = runCatching { json.parseToJsonElement(resp.body).jsonObject }.getOrNull() ?: return null
+    val epsArr = root["eps"] as? JsonArray ?: return null
+    val mainObjs = epsArr.mapNotNull { it as? JsonObject }
+      .filter { (it["type"]?.jsonPrimitive?.intOrNull ?: -1) == 0 }
+      .sortedWith(
+        compareBy<JsonObject> { it["sort"]?.jsonPrimitive?.doubleOrNull ?: 0.0 }
+          .thenBy { it["id"]?.jsonPrimitive?.intOrNull ?: 0 },
+      )
+    val all = mainObjs.mapIndexedNotNull { idx, obj ->
+      val id = obj["id"]?.jsonPrimitive?.intOrNull ?: return@mapIndexedNotNull null
+      BangumiEpisode(
+        id = id,
+        ep = obj["ep"]?.jsonPrimitive?.doubleOrNull ?: (idx + 1).toDouble(),
+        sort = obj["sort"]?.jsonPrimitive?.doubleOrNull,
+        nameCn = obj["name_cn"]?.jsonPrimitive?.contentOrNull.orEmpty().trim(),
+        name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty().trim(),
+      )
+    }
+    return BangumiEpisodesFetchResult(episodes = all, complete = true)
   }
 
   suspend fun fetchEpisodes(subjectId: Int, token: String? = null): Result<BangumiEpisodesFetchResult> {
@@ -199,6 +328,10 @@ class BangumiApi(
           headers = headers(null),
           retries = 1,
         )
+      }
+      if (offset == 0 && !resp.isSuccessful && (resp.code == 0 || resp.code >= 500 || resp.code == 404)) {
+        val legacy = fetchEpisodesLegacy(subjectId, effToken)
+        if (legacy != null) return Result.success(legacy)
       }
       if (!resp.isSuccessful) {
         return Result.failure(IllegalStateException(extractError(resp.code, resp.body, resp.error)))
@@ -242,23 +375,54 @@ class BangumiApi(
       headers = headers(token),
       retries = 1,
     )
+    if (colCheck.code == 401) {
+      return Result.failure(IllegalStateException(extractError(colCheck.code, colCheck.body, colCheck.error)))
+    }
+    var collectionReady = colCheck.isSuccessful
     if (colCheck.code == 404) {
-      PorcelainHttpClient.request(
+      val postResp = PorcelainHttpClient.request(
         method = "POST",
         url = "$apiBase/v0/users/-/collections/$subjectId",
         headers = headers(token),
         jsonBody = """{"type":3}""",
-        retries = 0,
+        retries = 1,
       )
+      if (postResp.code in setOf(401, 403, 405, 301, 302, 307, 308)) {
+        return Result.failure(IllegalStateException(extractError(postResp.code, postResp.body, postResp.error)))
+      }
+      collectionReady = postResp.isSuccessful
     }
 
-    val markResp = PorcelainHttpClient.request(
+    var markResp = PorcelainHttpClient.request(
       method = "PUT",
       url = "$apiBase/v0/users/-/collections/-/episodes/$episodeId",
       headers = headers(token),
       jsonBody = """{"type":2}""",
-      retries = 0,
+      retries = 1,
     )
+    if (markResp.code == 400) {
+      val errLower = extractError(markResp.code, markResp.body, markResp.error).lowercase()
+      if (!collectionReady || errLower.contains("collection") || errLower.contains("subject")) {
+        val postResp = PorcelainHttpClient.request(
+          method = "POST",
+          url = "$apiBase/v0/users/-/collections/$subjectId",
+          headers = headers(token),
+          jsonBody = """{"type":3}""",
+          retries = 1,
+        )
+        if (postResp.isSuccessful) {
+          markResp = PorcelainHttpClient.request(
+            method = "PUT",
+            url = "$apiBase/v0/users/-/collections/-/episodes/$episodeId",
+            headers = headers(token),
+            jsonBody = """{"type":2}""",
+            retries = 1,
+          )
+        } else if (postResp.code in setOf(401, 403, 405)) {
+          return Result.failure(IllegalStateException(extractError(postResp.code, postResp.body, postResp.error)))
+        }
+      }
+    }
     return if (markResp.isSuccessful) {
       Result.success(Unit)
     } else {

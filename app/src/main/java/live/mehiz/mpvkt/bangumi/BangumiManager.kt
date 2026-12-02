@@ -168,14 +168,16 @@ class BangumiManager(
 
   fun testMirrorConnection() {
     val target = preferences.resolveBangumiApiBaseUrl()
+    val token = preferences.bangumiAccessToken.get().takeIf { it.isNotBlank() }
     val busyToken = acquireBusy()
     _inlineError.value = null
-    _inlineStatus.value = "正在测试连通性：$target …"
+    _inlineStatus.value = "正在测试读写连通性：$target …"
     scope.launch(Dispatchers.IO) {
       try {
-        api.testConnection()
-          .onSuccess { ms ->
-            _inlineStatus.value = "连接正常：$target ($ms ms)"
+        api.testConnection(token)
+          .onSuccess { res ->
+            val cap = if (res.authChecked) "读写与登录正常" else "支持读写同步"
+            _inlineStatus.value = "连接正常（$cap）：$target (${res.elapsedMs} ms)"
             _inlineError.value = null
           }
           .onFailure { e ->
