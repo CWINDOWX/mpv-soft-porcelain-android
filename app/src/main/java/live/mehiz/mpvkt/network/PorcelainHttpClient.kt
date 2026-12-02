@@ -30,12 +30,13 @@ object PorcelainHttpClient {
     url: String,
     headers: Map<String, String> = emptyMap(),
     jsonBody: String? = null,
+    contentType: String? = null,
     retries: Int = if (method.equals("GET", ignoreCase = true)) 1 else 0,
   ): HttpResponse = withContext(Dispatchers.IO) {
     var attempt = 0
     var lastResult: HttpResponse? = null
     while (attempt <= retries) {
-      val result = executeOnce(method, url, headers, jsonBody)
+      val result = executeOnce(method, url, headers, jsonBody, contentType)
       lastResult = result
       val shouldRetry = result.code == 0 || result.code == 429 || result.code == 502 || result.code == 503 || result.code == 504
       if (!shouldRetry || attempt >= retries) return@withContext result
@@ -50,10 +51,12 @@ object PorcelainHttpClient {
     urlStr: String,
     headers: Map<String, String>,
     jsonBody: String?,
+    contentType: String?,
   ): HttpResponse {
     var currentMethod = method.uppercase()
     var currentUrlStr = urlStr
     var currentBody = jsonBody
+    var currentContentType = contentType
     val hasAuth = headers.keys.any { it.equals("Authorization", ignoreCase = true) }
 
     for (hop in 0 until 4) {
@@ -70,7 +73,10 @@ object PorcelainHttpClient {
           headers.forEach { (k, v) -> setRequestProperty(k, v) }
           if (currentBody != null) {
             doOutput = true
-            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            val ctype = currentContentType ?: "application/json; charset=UTF-8"
+            if (ctype.isNotEmpty()) {
+              setRequestProperty("Content-Type", ctype)
+            }
           }
         }
 

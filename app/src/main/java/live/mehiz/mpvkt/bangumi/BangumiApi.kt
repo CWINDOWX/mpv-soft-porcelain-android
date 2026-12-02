@@ -362,6 +362,70 @@ class BangumiApi(
     return Result.success(BangumiEpisodesFetchResult(episodes = all, complete = complete))
   }
 
+  private fun isLegacySuccess(resp: live.mehiz.mpvkt.network.HttpResponse): Boolean {
+    if (!resp.isSuccessful) return false
+    if (resp.body.isBlank()) return true
+    val obj = runCatching { json.parseToJsonElement(resp.body).jsonObject }.getOrNull() ?: return true
+    val code = obj["code"]?.jsonPrimitive?.intOrNull ?: return true
+    return code in 200..299
+  }
+
+  private fun legacyBodyCode(resp: live.mehiz.mpvkt.network.HttpResponse): Int? =
+    runCatching { json.parseToJsonElement(resp.body).jsonObject["code"]?.jsonPrimitive?.intOrNull }.getOrNull()
+
+  private suspend fun ensureWatchingCollection(
+    token: String,
+    subjectId: Int,
+  ): live.mehiz.mpvkt.network.HttpResponse {
+    val v0Resp = PorcelainHttpClient.request(
+      method = "POST",
+      url = "$apiBase/v0/users/-/collections/$subjectId",
+      headers = headers(token),
+      jsonBody = """{"type":3}""",
+      retries = 1,
+    )
+    if (v0Resp.code >= 500 || v0Resp.code == 404) {
+      val legacyResp = PorcelainHttpClient.request(
+        method = "POST",
+        url = "$apiBase/collection/$subjectId/update",
+        headers = headers(token),
+        jsonBody = "status=do",
+        contentType = "application/x-www-form-urlencoded",
+        retries = 1,
+      )
+      if (isLegacySuccess(legacyResp)) return legacyResp
+    }
+    return v0Resp
+  }
+
+  private suspend fun markEpisodeV0OrLegacy(
+    token: String,
+    episodeId: Int,
+  ): live.mehiz.mpvkt.network.HttpResponse {
+    val v0Resp = PorcelainHttpClient.request(
+      method = "PUT",
+      url = "$apiBase/v0/users/-/collections/-/episodes/$episodeId",
+      headers = headers(token),
+      jsonBody = """{"type":2}""",
+      retries = 1,
+    )
+    if (v0Resp.code >= 500 || v0Resp.code == 404) {
+      val legacyResp = PorcelainHttpClient.request(
+        method = "POST",
+        url = "$apiBase/ep/$episodeId/status/watched",
+        headers = headers(token),
+        jsonBody = "",
+        contentType = "",
+        retries = 1,
+      )
+      if (isLegacySuccess(legacyResp)) return legacyResp
+      if (legacyBodyCode(legacyResp) == 401) {
+        return legacyResp.copy(code = 401)
+      }
+    }
+    return v0Resp
+  }
+
   suspend fun markEpisodeWatched(
     username: String,
     token: String,
@@ -380,44 +444,20 @@ class BangumiApi(
     }
     var collectionReady = colCheck.isSuccessful
     if (colCheck.code == 404) {
-      val postResp = PorcelainHttpClient.request(
-        method = "POST",
-        url = "$apiBase/v0/users/-/collections/$subjectId",
-        headers = headers(token),
-        jsonBody = """{"type":3}""",
-        retries = 1,
-      )
+      val postResp = ensureWatchingCollection(token, subjectId)
       if (postResp.code in setOf(401, 403, 405, 301, 302, 307, 308)) {
         return Result.failure(IllegalStateException(extractError(postResp.code, postResp.body, postResp.error)))
       }
       collectionReady = postResp.isSuccessful
     }
 
-    var markResp = PorcelainHttpClient.request(
-      method = "PUT",
-      url = "$apiBase/v0/users/-/collections/-/episodes/$episodeId",
-      headers = headers(token),
-      jsonBody = """{"type":2}""",
-      retries = 1,
-    )
+    var markResp = markEpisodeV0OrLegacy(token, episodeId)
     if (markResp.code == 400) {
       val errLower = extractError(markResp.code, markResp.body, markResp.error).lowercase()
       if (!collectionReady || errLower.contains("collection") || errLower.contains("subject")) {
-        val postResp = PorcelainHttpClient.request(
-          method = "POST",
-          url = "$apiBase/v0/users/-/collections/$subjectId",
-          headers = headers(token),
-          jsonBody = """{"type":3}""",
-          retries = 1,
-        )
+        val postResp = ensureWatchingCollection(token, subjectId)
         if (postResp.isSuccessful) {
-          markResp = PorcelainHttpClient.request(
-            method = "PUT",
-            url = "$apiBase/v0/users/-/collections/-/episodes/$episodeId",
-            headers = headers(token),
-            jsonBody = """{"type":2}""",
-            retries = 1,
-          )
+          markResp = markEpisodeV0OrLegacy(token, episodeId)
         } else if (postResp.code in setOf(401, 403, 405)) {
           return Result.failure(IllegalStateException(extractError(postResp.code, postResp.body, postResp.error)))
         }
