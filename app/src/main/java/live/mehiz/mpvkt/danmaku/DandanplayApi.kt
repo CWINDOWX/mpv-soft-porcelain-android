@@ -16,6 +16,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import live.mehiz.mpvkt.network.PorcelainHttpClient
+import live.mehiz.mpvkt.preferences.PorcelainPreferences
 import java.io.File
 import java.io.FileInputStream
 import java.net.URLEncoder
@@ -40,10 +41,48 @@ class DandanplayApi(
   }
 
   private val baseUrl: String
-    get() = serverProvider().trim().trimEnd('/').ifBlank { "https://danmaku-api.152468.xyz" }
+    get() = PorcelainPreferences.normalizeDanmakuServerUrl(serverProvider())
+      ?: PorcelainPreferences.DEFAULT_DANMAKU_API
 
   private val defaultHeaders: Map<String, String>
     get() = mapOf("User-Agent" to USER_AGENT)
+
+  suspend fun testConnection(serverOverride: String? = null): Result<DanmakuServerTestResult> {
+    val target = if (serverOverride != null) {
+      PorcelainPreferences.normalizeDanmakuServerUrl(serverOverride)
+        ?: return Result.failure(IllegalArgumentException("地址格式无效，请输入正确的 http(s):// 地址"))
+    } else {
+      baseUrl
+    }
+    val encoded = URLEncoder.encode("你的名字", "UTF-8")
+    val startMs = System.currentTimeMillis()
+    val resp = PorcelainHttpClient.request(
+      method = "GET",
+      url = "$target/api/v2/search/anime?keyword=$encoded",
+      headers = defaultHeaders,
+      retries = 0,
+    )
+    val elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
+    if (!resp.isSuccessful) {
+      val msg = when (resp.code) {
+        401, 403 -> "鉴权失败 (HTTP ${resp.code})，请检查 Token 路径或签名"
+        in 400..599 -> "接口返回 HTTP ${resp.code}（请确认兼容弹弹play v2）"
+        else -> resp.error ?: "连接失败"
+      }
+      return Result.failure(IllegalStateException(msg))
+    }
+    val root = runCatching { json.parseToJsonElement(resp.body).jsonObject }.getOrNull()
+      ?: return Result.failure(IllegalStateException("响应不是有效 JSON，不兼容弹弹play v2"))
+    val animes = root["animes"] as? JsonArray
+      ?: return Result.failure(IllegalStateException("响应缺少 animes 字段，不兼容弹弹play v2"))
+    return Result.success(
+      DanmakuServerTestResult(
+        serverUrl = target,
+        elapsedMs = elapsedMs,
+        animeCount = animes.size,
+      ),
+    )
+  }
 
   /**
    * Computes Dandanplay's standard MD5 hash of the first 16 MiB in 64 KiB chunks.

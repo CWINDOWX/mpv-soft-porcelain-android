@@ -171,4 +171,11 @@ data class DanmakuHistoryEntry(
   val animeTitle: String = "",
   val episodeTitle: String = "",
   val updatedAt: Long = 0L,
+  val apiServer: String = "",
+)
+
+data class DanmakuServerTestResult(
+  val serverUrl: String,
+  val elapsedMs: Long,
+  val animeCount: Int,
 )

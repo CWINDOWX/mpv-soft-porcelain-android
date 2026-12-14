@@ -20,6 +20,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -52,6 +55,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import live.mehiz.mpvkt.App
 import live.mehiz.mpvkt.bangumi.BangumiApi
+import live.mehiz.mpvkt.danmaku.DandanplayApi
 import live.mehiz.mpvkt.danmaku.DanmakuChConvert
 import live.mehiz.mpvkt.preferences.BangumiSyncMode
 import live.mehiz.mpvkt.preferences.PorcelainPreferences
@@ -66,6 +70,7 @@ object PorcelainSettingsScreen : Screen {
   override fun Content() {
     val prefs = App.graph.porcelainPreferences
     val bgmApi = remember { BangumiApi(App.graph.json) { prefs.resolveBangumiApiBaseUrl() } }
+    val dmApi = remember { DandanplayApi(App.graph.json) { prefs.resolveDanmakuApiBaseUrl() } }
     val backstack = LocalBackStack.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -74,6 +79,7 @@ object PorcelainSettingsScreen : Screen {
     val dmEnabled by prefs.danmakuEnabled.collectAsState()
     val dmAutoLoad by prefs.danmakuAutoLoad.collectAsState()
     val dmApiServer by prefs.danmakuApiServer.collectAsState()
+    val dmSavedServersRaw by prefs.danmakuApiSavedServers.collectAsState()
     val dmChConvert by prefs.danmakuChConvert.collectAsState()
     val bgmToken by prefs.bangumiAccessToken.collectAsState()
     val bgmUsername by prefs.bangumiUsername.collectAsState()
@@ -82,6 +88,13 @@ object PorcelainSettingsScreen : Screen {
     val bgmApiServer by prefs.bangumiApiServer.collectAsState()
 
     var serverInput by remember(dmApiServer) { mutableStateOf(dmApiServer) }
+    var dmBusy by remember { mutableStateOf(false) }
+    var dmStatusMsg by remember { mutableStateOf<String?>(null) }
+    var dmErrorMsg by remember { mutableStateOf<String?>(null) }
+    val dmSavedServers = remember(dmSavedServersRaw) {
+      PorcelainPreferences.parseSavedDanmakuServers(dmSavedServersRaw)
+    }
+    val activeDmApiUrl = remember(dmApiServer) { prefs.resolveDanmakuApiBaseUrl() }
     var bgmApiInput by remember(bgmApiServer) { mutableStateOf(bgmApiServer) }
     var tokenInput by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -426,10 +439,108 @@ object PorcelainSettingsScreen : Screen {
 
             HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
 
+            Text(
+              text = "弹幕 API 源（兼容弹弹play v2 / 自建 danmu_api）",
+              style = MaterialTheme.typography.labelMedium,
+              color = cs.onSurfaceVariant,
+            )
+
+            if (!dmStatusMsg.isNullOrBlank()) {
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(10.dp))
+                  .background(cs.primaryContainer)
+                  .padding(horizontal = 12.dp, vertical = 8.dp),
+              ) {
+                Text(dmStatusMsg!!, style = MaterialTheme.typography.bodySmall, color = cs.onPrimaryContainer)
+              }
+            }
+            if (!dmErrorMsg.isNullOrBlank()) {
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(10.dp))
+                  .background(cs.errorContainer)
+                  .padding(horizontal = 12.dp, vertical = 8.dp),
+              ) {
+                Text(dmErrorMsg!!, style = MaterialTheme.typography.bodySmall, color = cs.onErrorContainer)
+              }
+            }
+
+            // Saved API source list (default relay + user custom sources)
+            val allDmSources = remember(dmSavedServers) {
+              listOf(PorcelainPreferences.DEFAULT_DANMAKU_API) + dmSavedServers
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              allDmSources.forEach { srv ->
+                val isDefault = PorcelainPreferences.isSameDanmakuServer(srv, PorcelainPreferences.DEFAULT_DANMAKU_API)
+                val active = PorcelainPreferences.isSameDanmakuServer(activeDmApiUrl, srv)
+                Row(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(if (active) cs.primaryContainer else cs.surfaceContainerHigh)
+                    .clickable {
+                      serverInput = srv
+                      prefs.danmakuApiServer.set(srv)
+                      dmErrorMsg = null
+                      dmStatusMsg = "已切换弹幕源：${PorcelainPreferences.danmakuServerShortLabel(srv)}"
+                    }
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                  Icon(
+                    imageVector = if (active) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                    contentDescription = null,
+                    tint = if (active) cs.primary else cs.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text = PorcelainPreferences.danmakuServerShortLabel(srv),
+                      style = MaterialTheme.typography.bodyMedium,
+                      fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                      color = if (active) cs.onPrimaryContainer else cs.onSurface,
+                    )
+                    Text(
+                      text = when {
+                        active && isDefault -> "默认中继 · 当前使用"
+                        isDefault -> "默认中继"
+                        active -> "自定义源 · 当前使用"
+                        else -> "自定义源"
+                      },
+                      style = MaterialTheme.typography.labelSmall,
+                      color = if (active) cs.primary else cs.onSurfaceVariant,
+                    )
+                  }
+                  if (!isDefault) {
+                    IconButton(
+                      onClick = {
+                        prefs.removeSavedDanmakuServer(srv)
+                        dmErrorMsg = null
+                        dmStatusMsg = "已删除自定义弹幕源"
+                      },
+                      modifier = Modifier.size(30.dp),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Filled.DeleteOutline,
+                        contentDescription = "删除此源",
+                        tint = cs.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                      )
+                    }
+                  }
+                }
+              }
+            }
+
             OutlinedTextField(
               value = serverInput,
               onValueChange = { serverInput = it },
-              label = { Text("弹弹play 中继服务器") },
+              label = { Text("添加或编辑弹幕 API 地址") },
+              placeholder = { Text("https://danmaku-api.152468.xyz") },
               singleLine = true,
               modifier = Modifier.fillMaxWidth(),
               shape = RoundedCornerShape(11.dp),
@@ -440,25 +551,66 @@ object PorcelainSettingsScreen : Screen {
             ) {
               Button(
                 onClick = {
-                  val cleaned = serverInput.trim().trimEnd('/').ifBlank { "https://danmaku-api.152468.xyz" }
-                  serverInput = cleaned
-                  prefs.danmakuApiServer.set(cleaned)
-                  statusMsg = "已保存弹幕服务器地址"
+                  val normalized = PorcelainPreferences.normalizeDanmakuServerUrl(serverInput)
+                  if (normalized != null) {
+                    serverInput = normalized
+                    prefs.addSavedDanmakuServer(normalized)
+                    prefs.danmakuApiServer.set(normalized)
+                    dmErrorMsg = null
+                    dmStatusMsg = "已保存并切换：$normalized"
+                  } else {
+                    dmStatusMsg = null
+                    dmErrorMsg = "地址格式无效，请输入正确的 http(s):// 地址"
+                  }
                 },
+                enabled = serverInput.isNotBlank(),
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(10.dp),
               ) {
-                Text("保存地址")
+                Text("保存切换")
               }
               OutlinedButton(
                 onClick = {
-                  val def = "https://danmaku-api.152468.xyz"
+                  val def = PorcelainPreferences.DEFAULT_DANMAKU_API
                   serverInput = def
                   prefs.danmakuApiServer.set(def)
+                  dmErrorMsg = null
+                  dmStatusMsg = "已恢复默认弹幕源：$def"
                 },
                 shape = RoundedCornerShape(10.dp),
               ) {
                 Text("恢复默认")
+              }
+              OutlinedButton(
+                onClick = {
+                  val normalized = PorcelainPreferences.normalizeDanmakuServerUrl(serverInput)
+                  if (normalized == null) {
+                    dmStatusMsg = null
+                    dmErrorMsg = "地址格式无效，请输入正确的 http(s):// 地址"
+                    return@OutlinedButton
+                  }
+                  serverInput = normalized
+                  prefs.addSavedDanmakuServer(normalized)
+                  prefs.danmakuApiServer.set(normalized)
+                  dmBusy = true
+                  dmStatusMsg = "正在测试 ${PorcelainPreferences.danmakuServerShortLabel(normalized, compact = true)} …"
+                  dmErrorMsg = null
+                  scope.launch {
+                    dmApi.testConnection(normalized)
+                      .onSuccess { info ->
+                        dmStatusMsg = "连接正常：${PorcelainPreferences.danmakuServerShortLabel(info.serverUrl)} (${info.elapsedMs} ms · 返回 ${info.animeCount} 条)"
+                      }
+                      .onFailure { e ->
+                        dmStatusMsg = null
+                        dmErrorMsg = "连接失败：${e.message}"
+                      }
+                    dmBusy = false
+                  }
+                },
+                enabled = !dmBusy,
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Text(if (dmBusy) "测速…" else "测试")
               }
             }
           }

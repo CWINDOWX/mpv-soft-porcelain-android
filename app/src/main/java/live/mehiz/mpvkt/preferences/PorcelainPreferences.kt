@@ -81,7 +81,8 @@ class PorcelainPreferences(preferenceStore: PreferenceStore) {
   // M2: Native 120Hz Danmaku engine & style
   val danmakuEnabled = preferenceStore.getBoolean("porcelain_dm_enabled", true)
   val danmakuAutoLoad = preferenceStore.getBoolean("porcelain_dm_auto_load", true)
-  val danmakuApiServer = preferenceStore.getString("porcelain_dm_api_server", "https://danmaku-api.152468.xyz")
+  val danmakuApiServer = preferenceStore.getString("porcelain_dm_api_server", DEFAULT_DANMAKU_API)
+  val danmakuApiSavedServers = preferenceStore.getString("porcelain_dm_api_saved_servers", "")
   val danmakuFontSize = preferenceStore.getInt("porcelain_dm_font_size", 36)
   val danmakuOpacity = preferenceStore.getFloat("porcelain_dm_opacity", 0.78f)
   val danmakuDisplayArea = preferenceStore.getFloat("porcelain_dm_display_area", 0.72f)
@@ -110,8 +111,48 @@ class PorcelainPreferences(preferenceStore: PreferenceStore) {
   fun resolveBangumiApiBaseUrl(): String =
     normalizeMirrorUrl(bangumiApiServer.get()) ?: DEFAULT_BANGUMI_API
 
+  fun resolveDanmakuApiBaseUrl(): String =
+    normalizeDanmakuServerUrl(danmakuApiServer.get()) ?: DEFAULT_DANMAKU_API
+
+  fun getSavedDanmakuServers(): List<String> = parseSavedDanmakuServers(danmakuApiSavedServers.get())
+
+  fun addSavedDanmakuServer(raw: String): String? {
+    val norm = normalizeDanmakuServerUrl(raw) ?: return null
+    if (!isSameDanmakuServer(norm, DEFAULT_DANMAKU_API)) {
+      val existing = getSavedDanmakuServers().filterNot { isSameDanmakuServer(it, norm) }
+      val updated = (listOf(norm) + existing).take(12)
+      danmakuApiSavedServers.set(updated.joinToString("\n"))
+    }
+    return norm
+  }
+
+  fun removeSavedDanmakuServer(raw: String): Boolean {
+    val norm = normalizeDanmakuServerUrl(raw) ?: return false
+    if (isSameDanmakuServer(norm, DEFAULT_DANMAKU_API)) return false
+    val existing = getSavedDanmakuServers()
+    val updated = existing.filterNot { isSameDanmakuServer(it, norm) }
+    if (updated.size == existing.size) return false
+    danmakuApiSavedServers.set(updated.joinToString("\n"))
+    if (isSameDanmakuServer(danmakuApiServer.get(), norm)) {
+      danmakuApiServer.set(DEFAULT_DANMAKU_API)
+    }
+    return true
+  }
+
   companion object {
     const val DEFAULT_BANGUMI_API = "https://api.bgm.tv"
+    const val DEFAULT_DANMAKU_API = "https://danmaku-api.152468.xyz"
+
+    private fun isLocalOrPrivateHost(hostWithPort: String): Boolean {
+      val host = hostWithPort.lowercase().substringBefore(':')
+      if (host == "localhost" || host == "127.0.0.1" || host == "0.0.0.0" || host == "::1" || host == "[::1]") {
+        return true
+      }
+      if (host.startsWith("10.") || host.startsWith("192.168.")) return true
+      val m = Regex("^172\\.(\\d+)\\.\\d+\\.\\d+$").matchEntire(host)
+      val second = m?.groupValues?.getOrNull(1)?.toIntOrNull()
+      return second != null && second in 16..31
+    }
 
     fun normalizeMirrorUrl(raw: String): String? {
       val trimmed = raw.trim().trimEnd('/')
@@ -121,6 +162,55 @@ class PorcelainPreferences(preferenceStore: PreferenceStore) {
       } else {
         "https://$trimmed"
       }
+    }
+
+    fun normalizeDanmakuServerUrl(raw: String): String? {
+      var s = raw.trim().trim('"', '\'').trim()
+      if (s.isEmpty() || s.any { it.isWhitespace() || it.code < 0x20 }) return null
+      if (!s.startsWith("http://", ignoreCase = true) && !s.startsWith("https://", ignoreCase = true)) {
+        val firstSeg = s.substringBefore('/').substringBefore('?').substringBefore('#')
+        s = if (isLocalOrPrivateHost(firstSeg)) "http://$s" else "https://$s"
+      }
+      s = s.substringBefore('?').substringBefore('#').trimEnd('/')
+      if (s.endsWith("/api/v2", ignoreCase = true)) {
+        s = s.dropLast(7).trimEnd('/')
+      }
+      val schemeSep = s.indexOf("://")
+      if (schemeSep <= 0) return null
+      val scheme = s.substring(0, schemeSep).lowercase()
+      if (scheme != "http" && scheme != "https") return null
+      val rest = s.substring(schemeSep + 3)
+      val host = rest.substringBefore('/')
+      if (host.isEmpty() || host.any { !it.isLetterOrDigit() && it !in "-._:[]" }) return null
+      if (!host.contains('.') && !host.contains(':') && !host.equals("localhost", ignoreCase = true)) return null
+      return "$scheme://$rest"
+    }
+
+    fun isSameDanmakuServer(a: String?, b: String?): Boolean {
+      val na = normalizeDanmakuServerUrl(a.orEmpty()) ?: DEFAULT_DANMAKU_API
+      val nb = normalizeDanmakuServerUrl(b.orEmpty()) ?: DEFAULT_DANMAKU_API
+      return na.equals(nb, ignoreCase = true)
+    }
+
+    fun parseSavedDanmakuServers(raw: String): List<String> {
+      if (raw.isBlank()) return emptyList()
+      val seen = HashSet<String>().apply { add(DEFAULT_DANMAKU_API.lowercase()) }
+      val out = ArrayList<String>()
+      raw.lineSequence().forEach { line ->
+        val norm = normalizeDanmakuServerUrl(line)
+        if (norm != null && seen.add(norm.lowercase())) {
+          out.add(norm)
+        }
+      }
+      return out
+    }
+
+    fun danmakuServerShortLabel(url: String?, compact: Boolean = false): String {
+      val norm = normalizeDanmakuServerUrl(url.orEmpty()) ?: DEFAULT_DANMAKU_API
+      if (compact && isSameDanmakuServer(norm, DEFAULT_DANMAKU_API)) return "默认中继"
+      val stripped = norm.removePrefix("https://").removePrefix("http://")
+      val limit = if (compact) 20 else 36
+      return if (stripped.length > limit) stripped.take(limit - 1) + "…" else stripped
     }
   }
 }

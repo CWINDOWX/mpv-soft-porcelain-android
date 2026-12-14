@@ -31,18 +31,37 @@ class DanmakuManager(
     private const val MAX_HISTORY_ENTRIES = 300
   }
 
-  private val api = DandanplayApi(json) { preferences.danmakuApiServer.get() }
+  private val api = DandanplayApi(json) { preferences.resolveDanmakuApiBaseUrl() }
   private val storeDir = File(context.filesDir, "porcelain").apply { mkdirs() }
   private val historyFile = File(storeDir, "danmaku_history.json")
   private val loadGeneration = AtomicInteger(0)
+  private val testGeneration = AtomicInteger(0)
 
+  private var currentUri: Uri? = null
   private var currentFileName: String = ""
+  private var currentFolderKey: String? = null
+  private var currentFilePath: String? = null
   private var currentHistoryKey: String = ""
   private var rawComments: List<DanmakuItem> = emptyList()
   private var currentEpisodeId: Long? = null
 
   private val _enabled = MutableStateFlow(preferences.danmakuEnabled.get())
   val enabled = _enabled.asStateFlow()
+
+  private val _apiServer = MutableStateFlow(preferences.resolveDanmakuApiBaseUrl())
+  val apiServer = _apiServer.asStateFlow()
+
+  private val _savedApiServers = MutableStateFlow(preferences.getSavedDanmakuServers())
+  val savedApiServers = _savedApiServers.asStateFlow()
+
+  private val _serverTesting = MutableStateFlow(false)
+  val serverTesting = _serverTesting.asStateFlow()
+
+  private val _serverTestMessage = MutableStateFlow<String?>(null)
+  val serverTestMessage = _serverTestMessage.asStateFlow()
+
+  private val _serverTestIsError = MutableStateFlow(false)
+  val serverTestIsError = _serverTestIsError.asStateFlow()
 
   private val _style = MutableStateFlow(loadStyleFromPrefs())
   val style = _style.asStateFlow()
@@ -53,6 +72,17 @@ class DanmakuManager(
         if (_style.value.fontChoice != choice) {
           _style.update { it.copy(fontChoice = choice) }
         }
+      }
+    }
+    scope.launch {
+      preferences.danmakuApiServer.changes().collect { raw ->
+        _apiServer.value = PorcelainPreferences.normalizeDanmakuServerUrl(raw)
+          ?: PorcelainPreferences.DEFAULT_DANMAKU_API
+      }
+    }
+    scope.launch {
+      preferences.danmakuApiSavedServers.changes().collect { raw ->
+        _savedApiServers.value = PorcelainPreferences.parseSavedDanmakuServers(raw)
       }
     }
   }
@@ -170,7 +200,10 @@ class DanmakuManager(
 
   fun resetForNewFile() {
     loadGeneration.incrementAndGet()
+    currentUri = null
     currentFileName = ""
+    currentFolderKey = null
+    currentFilePath = null
     currentHistoryKey = ""
     rawComments = emptyList()
     currentEpisodeId = null
@@ -185,9 +218,88 @@ class DanmakuManager(
   }
 
   fun onVideoLoaded(uri: Uri?, fileName: String, folderKey: String? = null, filePath: String? = null) {
+    currentUri = uri
+    currentFileName = fileName
+    currentFolderKey = folderKey
+    currentFilePath = filePath
+    startLoadForCurrentVideo(forceLoad = false, skipLocalXml = false)
+  }
+
+  fun switchApiServer(rawUrl: String, reloadCurrent: Boolean = true) {
+    val norm = PorcelainPreferences.normalizeDanmakuServerUrl(rawUrl)
+    if (norm == null) {
+      _serverTestIsError.value = true
+      _serverTestMessage.value = "地址格式无效，请输入正确的 http(s):// 地址"
+      return
+    }
+    val changed = !PorcelainPreferences.isSameDanmakuServer(preferences.resolveDanmakuApiBaseUrl(), norm)
+    preferences.addSavedDanmakuServer(norm)
+    preferences.danmakuApiServer.set(norm)
+    _apiServer.value = norm
+    _savedApiServers.value = preferences.getSavedDanmakuServers()
+    _searchResults.value = emptyList()
+    _selectedAnime.value = null
+    _searchError.value = null
+
+    testApiServer(norm, prefix = if (changed) "已切换，" else "")
+    if (changed && reloadCurrent && currentFileName.isNotBlank()) {
+      startLoadForCurrentVideo(forceLoad = true, skipLocalXml = true)
+    }
+  }
+
+  fun removeSavedApiServer(url: String) {
+    val wasActive = PorcelainPreferences.isSameDanmakuServer(preferences.resolveDanmakuApiBaseUrl(), url)
+    if (!preferences.removeSavedDanmakuServer(url)) return
+    val next = preferences.resolveDanmakuApiBaseUrl()
+    _apiServer.value = next
+    _savedApiServers.value = preferences.getSavedDanmakuServers()
+    if (wasActive) {
+      _searchResults.value = emptyList()
+      _selectedAnime.value = null
+      _searchError.value = null
+      testApiServer(next, prefix = "已删除并回退默认，")
+      if (currentFileName.isNotBlank()) {
+        startLoadForCurrentVideo(forceLoad = true, skipLocalXml = true)
+      }
+    }
+  }
+
+  fun testApiServer(rawUrl: String? = null, prefix: String = "") {
+    val testGen = testGeneration.incrementAndGet()
+    val target = rawUrl ?: preferences.resolveDanmakuApiBaseUrl()
+    _serverTesting.value = true
+    _serverTestIsError.value = false
+    _serverTestMessage.value = "${prefix}正在测试 ${PorcelainPreferences.danmakuServerShortLabel(target, compact = true)} …"
+    scope.launch(Dispatchers.IO) {
+      val res = api.testConnection(target)
+      if (testGen != testGeneration.get()) return@launch
+      _serverTesting.value = false
+      res.fold(
+        onSuccess = { info ->
+          _serverTestIsError.value = false
+          _serverTestMessage.value = "${prefix}连接正常 · ${info.elapsedMs} ms（返回 ${info.animeCount} 条）"
+        },
+        onFailure = { e ->
+          _serverTestIsError.value = true
+          _serverTestMessage.value = e.message ?: "连接失败"
+        },
+      )
+    }
+  }
+
+  fun reloadWithCurrentApiServer() {
+    if (currentFileName.isBlank()) return
+    startLoadForCurrentVideo(forceLoad = true, skipLocalXml = true)
+  }
+
+  private fun startLoadForCurrentVideo(forceLoad: Boolean, skipLocalXml: Boolean) {
+    val uri = currentUri
+    val fileName = currentFileName
+    val folderKey = currentFolderKey
+    val filePath = currentFilePath
     val gen = loadGeneration.incrementAndGet()
     val resolvedKey = BangumiLibraryStore.videoCompositeKey(folderKey, fileName, uri?.toString())
-    currentFileName = fileName
+    val activeServer = preferences.resolveDanmakuApiBaseUrl()
     currentHistoryKey = resolvedKey
     rawComments = emptyList()
     currentEpisodeId = null
@@ -198,7 +310,7 @@ class DanmakuManager(
     _selectedAnime.value = null
     _searchError.value = null
 
-    if (!preferences.danmakuAutoLoad.get()) {
+    if (!forceLoad && !preferences.danmakuAutoLoad.get()) {
       _loading.value = false
       _statusMessage.value = "自动加载已关闭，可手动搜索弹幕"
       return
@@ -209,22 +321,31 @@ class DanmakuManager(
 
     scope.launch(Dispatchers.IO) {
       // 1. Check sibling local .xml danmaku file first if filesystem path is readable
-      val siblingXml = findSiblingXml(filePath)
-      if (siblingXml != null) {
-        val items = runCatching {
-          FileInputStream(siblingXml).use { DanmakuXmlParser.parseBilibiliXml(it) }
-        }.getOrDefault(emptyList())
-        if (items.isNotEmpty() && gen == loadGeneration.get()) {
-          activateLocalItems(gen, siblingXml.name, items)
-          return@launch
+      if (!skipLocalXml) {
+        val siblingXml = findSiblingXml(filePath)
+        if (siblingXml != null) {
+          val items = runCatching {
+            FileInputStream(siblingXml).use { DanmakuXmlParser.parseBilibiliXml(it) }
+          }.getOrDefault(emptyList())
+          if (items.isNotEmpty() && gen == loadGeneration.get()) {
+            activateLocalItems(gen, siblingXml.name, items)
+            return@launch
+          }
         }
       }
 
-      // 2. Check persisted episode history using directory-scoped key (only fallback to bare filename if distinctive)
+      // 2. Check persisted episode history scoped by both directory and active API server
       val historyMap = loadHistory()
-      val cached = historyMap[resolvedKey]
-        ?: if (BangumiLibraryStore.isDistinctLegacyFileName(fileName)) {
-          historyMap[historyKey(fileName)]
+      val scopedKey = serverScopedHistoryKey(resolvedKey, activeServer)
+      val cached = historyMap[scopedKey]
+        ?: if (PorcelainPreferences.isSameDanmakuServer(activeServer, PorcelainPreferences.DEFAULT_DANMAKU_API)) {
+          val legacy = historyMap[resolvedKey]
+            ?: if (BangumiLibraryStore.isDistinctLegacyFileName(fileName)) {
+              historyMap[historyKey(fileName)]
+            } else {
+              null
+            }
+          legacy?.takeIf { PorcelainPreferences.isSameDanmakuServer(it.apiServer, activeServer) }
         } else {
           null
         }
@@ -412,6 +533,7 @@ class DanmakuManager(
     episodeTitle: String,
     saveHistory: Boolean,
   ): Boolean {
+    val activeServer = preferences.resolveDanmakuApiBaseUrl()
     val res = api.fetchComments(episodeId, _style.value.chConvert)
     if (gen != loadGeneration.get()) return false
     return res.fold(
@@ -432,15 +554,17 @@ class DanmakuManager(
         } else {
           "已加载 ${list.size} 条弹幕"
         }
-        val keyToSave = currentHistoryKey.ifBlank { historyKey(currentFileName) }
-        if (saveHistory && keyToSave.isNotBlank()) {
+        val baseKey = currentHistoryKey.ifBlank { historyKey(currentFileName) }
+        if (saveHistory && baseKey.isNotBlank()) {
+          val scopedKey = serverScopedHistoryKey(baseKey, activeServer)
           saveHistoryEntry(
-            keyToSave,
+            scopedKey,
             DanmakuHistoryEntry(
               episodeId = episodeId,
               animeTitle = animeTitle,
               episodeTitle = episodeTitle,
               updatedAt = System.currentTimeMillis(),
+              apiServer = activeServer,
             ),
           )
         }
@@ -491,6 +615,17 @@ class DanmakuManager(
   }
 
   private fun historyKey(name: String): String = name.trim().lowercase(Locale.ROOT)
+
+  private fun serverScopedHistoryKey(baseKey: String, serverUrl: String): String {
+    val normBase = baseKey.trim().lowercase(Locale.ROOT)
+    val normServer = (PorcelainPreferences.normalizeDanmakuServerUrl(serverUrl)
+      ?: PorcelainPreferences.DEFAULT_DANMAKU_API).lowercase(Locale.ROOT)
+    return if (normServer == PorcelainPreferences.DEFAULT_DANMAKU_API.lowercase(Locale.ROOT)) {
+      normBase
+    } else {
+      "$normBase@@$normServer"
+    }
+  }
 
   private fun loadHistory(): MutableMap<String, DanmakuHistoryEntry> = runCatching {
     if (!historyFile.exists()) return mutableMapOf()

@@ -114,6 +114,11 @@ fun PlayerSheets(
       val dmSource by danmakuManager.sourceInfo.collectAsState()
       val dmStatus by danmakuManager.statusMessage.collectAsState()
       val dmOffset by danmakuManager.timeOffsetSec.collectAsState()
+      val dmApiServer by danmakuManager.apiServer.collectAsState()
+      val dmSavedApiServers by danmakuManager.savedApiServers.collectAsState()
+      val dmServerTesting by danmakuManager.serverTesting.collectAsState()
+      val dmServerTestMessage by danmakuManager.serverTestMessage.collectAsState()
+      val dmServerTestIsError by danmakuManager.serverTestIsError.collectAsState()
       val dmSearchResults by danmakuManager.searchResults.collectAsState()
       val dmSelectedAnime by danmakuManager.selectedAnime.collectAsState()
       val dmSearching by danmakuManager.searching.collectAsState()
@@ -143,6 +148,11 @@ fun PlayerSheets(
         sourceInfo = dmSource,
         statusMessage = dmStatus,
         timeOffsetSec = dmOffset,
+        apiServer = dmApiServer,
+        savedApiServers = dmSavedApiServers,
+        serverTesting = dmServerTesting,
+        serverTestMessage = dmServerTestMessage,
+        serverTestIsError = dmServerTestIsError,
         initialKeyword = defaultQuery,
         searchResults = dmSearchResults,
         selectedAnime = dmSelectedAnime,
@@ -153,6 +163,10 @@ fun PlayerSheets(
         onImportLocalXml = { xmlPicker.launch(arrayOf("text/xml", "application/xml", "*/*")) },
         onAdjustOffset = danmakuManager::adjustTimeOffset,
         onResetOffset = danmakuManager::resetTimeOffset,
+        onSwitchApiServer = { danmakuManager.switchApiServer(it, reloadCurrent = true) },
+        onRemoveSavedApiServer = danmakuManager::removeSavedApiServer,
+        onTestApiServer = { danmakuManager.testApiServer(it) },
+        onReloadCurrentApi = danmakuManager::reloadWithCurrentApiServer,
         onSearch = danmakuManager::searchManual,
         onSelectAnime = danmakuManager::openAnimeEpisodes,
         onBackToSearchList = danmakuManager::clearSelectedAnime,
