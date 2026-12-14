@@ -415,13 +415,17 @@ fun DoubleTapToSeekOvals(
           }
           if (showSeekIcon || showSeekTime) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-              DoubleTapSeekTriangles(isForward = amount > 0)
-              Text(
-                text = text ?: pluralStringResource(R.plurals.seconds, amount, amount),
-                fontSize = 12.sp,
-                textAlign = TextAlign.Center,
-                color = Color.White,
-              )
+              if (showSeekIcon) {
+                DoubleTapSeekTriangles(isForward = amount > 0)
+              }
+              if (showSeekTime) {
+                Text(
+                  text = text ?: pluralStringResource(R.plurals.seconds, amount, amount),
+                  fontSize = 12.sp,
+                  textAlign = TextAlign.Center,
+                  color = Color.White,
+                )
+              }
             }
           }
         }
@@ -435,9 +439,3 @@ fun calculateNewVerticalGestureValue(originalValue: Int, startingY: Float, newY:
 
 fun calculateNewVerticalGestureValue(originalValue: Float, startingY: Float, newY: Float, sensitivity: Float): Float =
   originalValue + ((startingY - newY) * sensitivity)
-
-fun calculateNewHorizontalGestureValue(originalValue: Int, startingX: Float, newX: Float, sensitivity: Float): Int =
-  originalValue + ((newX - startingX) * sensitivity).toInt()
-
-fun calculateNewHorizontalGestureValue(originalValue: Float, startingX: Float, newX: Float, sensitivity: Float): Float =
-  originalValue + ((newX - startingX) * sensitivity)

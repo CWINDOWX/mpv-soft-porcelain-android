@@ -17,8 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import live.mehiz.mpvkt.App
 import live.mehiz.mpvkt.preferences.SubtitleJustification
-import live.mehiz.mpvkt.ui.player.DebandSettings
-import live.mehiz.mpvkt.ui.player.Debanding
 import live.mehiz.mpvkt.ui.player.Panels
 import live.mehiz.mpvkt.ui.player.VideoFilters
 import live.mehiz.mpvkt.ui.player.controls.components.panels.AudioDelayPanel
@@ -76,12 +74,7 @@ fun PlayerPanels(
   onAudioDelayApply: () -> Unit,
   onAudioDelayReset: () -> Unit,
   // Video settings panel state
-  deband: Debanding,
-  onDebandChange: (Debanding) -> Unit,
   onVideoFilterChange: (VideoFilters, Int) -> Unit,
-  debandSettings: (DebandSettings) -> Int,
-  onDebandSettingsChange: (DebandSettings, Int) -> Unit,
-  onDebandReset: () -> Unit,
   isGpuNextEnabled: Boolean,
   filterValue: (VideoFilters) -> Int,
   onFilterReset: () -> Unit,
@@ -168,11 +161,6 @@ fun PlayerPanels(
         VideoSettingsPanel(
           onDismissRequest = onDismissRequest,
           onVideoFilterChange = onVideoFilterChange,
-          deband = deband,
-          onDebandChange = onDebandChange,
-          debandSettings = debandSettings,
-          onDebandSettingsChange = onDebandSettingsChange,
-          onDebandReset = onDebandReset,
           isGpuNextEnabled = isGpuNextEnabled,
           filterValue = filterValue,
           onFilterReset = onFilterReset,

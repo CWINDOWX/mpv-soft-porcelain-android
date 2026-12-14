@@ -110,13 +110,11 @@ class BangumiApi(
         val validLegacy = legacyResp.isSuccessful &&
           runCatching { json.parseToJsonElement(legacyResp.body).jsonObject["id"] != null }.getOrDefault(false)
         if (validLegacy) {
-          return Result.failure(
-            IllegalStateException("仅旧版只读接口可用（v0 返回 ${extractError(resp.code, resp.body, resp.error)}），当前无法写入同步"),
-          )
+          return Result.failure(IllegalStateException("不支持写入同步"))
         }
       }
       val msg = if (resp.isSuccessful) {
-        "目标地址未返回有效的 Bangumi API 数据"
+        "无效的 Bangumi 接口"
       } else {
         extractError(resp.code, resp.body, resp.error)
       }
@@ -132,14 +130,14 @@ class BangumiApi(
         retries = 0,
       )
       if (meResp.code == 401) {
-        return Result.failure(IllegalStateException("只读接口正常，但 Token 无效或被镜像站剥离（HTTP 401）"))
+        return Result.failure(IllegalStateException("Token 无效 HTTP 401"))
       }
       val validUser = meResp.isSuccessful &&
         runCatching { !json.parseToJsonElement(meResp.body).jsonObject["username"]?.jsonPrimitive?.contentOrNull.isNullOrBlank() }
           .getOrDefault(false)
       if (!validUser) {
         return Result.failure(
-          IllegalStateException("只读接口正常，但登录态检测失败（${extractError(meResp.code, meResp.body, meResp.error)}）"),
+          IllegalStateException("登录检测失败：${extractError(meResp.code, meResp.body, meResp.error)}"),
         )
       }
     }
@@ -159,10 +157,10 @@ class BangumiApi(
     }
     if (!writeOk) {
       val errMsg = when {
-        writeResp.code == 405 -> "只读接口正常，但该站点禁止 PUT 写入，无法同步进度（HTTP 405）"
-        writeResp.code == 401 && cleanToken != null -> "只读接口正常，但写入接口鉴权失败（HTTP 401）"
-        writeResp.code == 403 -> "只读接口正常，但写入请求被拒绝（HTTP 403）"
-        else -> "只读接口正常，但写入同步接口异常（${extractError(writeResp.code, writeResp.body, writeResp.error)}）"
+        writeResp.code == 405 -> "不支持写入 HTTP 405"
+        writeResp.code == 401 && cleanToken != null -> "写入鉴权失败 HTTP 401"
+        writeResp.code == 403 -> "写入被拒绝 HTTP 403"
+        else -> "写入异常：${extractError(writeResp.code, writeResp.body, writeResp.error)}"
       }
       return Result.failure(IllegalStateException(errMsg))
     }
@@ -171,16 +169,15 @@ class BangumiApi(
   }
 
   private fun extractError(code: Int, body: String, fallback: String?): String {
-    if (code == 0) return fallback ?: "网络请求失败，请检查网络或代理"
-    if (code == 401) return "Token 无效或已过期，请重新生成"
-    if (code == 405) return "当前镜像站不支持写入同步（HTTP 405）"
-    if (code in setOf(301, 302, 303, 307, 308)) return fallback ?: "服务器返回重定向（HTTP $code），请填写最终镜像地址"
+    if (code == 0) return fallback ?: "网络请求失败"
+    if (code == 401) return "Token 无效或已过期"
+    if (code == 405) return "不支持写入 HTTP 405"
+    if (code in setOf(301, 302, 303, 307, 308)) return fallback ?: "重定向 HTTP $code"
     val parsed = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
     val msg = parsed?.get("description")?.jsonPrimitive?.contentOrNull
       ?: parsed?.get("message")?.jsonPrimitive?.contentOrNull
     if (code == 403) {
-      return msg?.takeIf { it.isNotBlank() }?.let { "访问被拒绝（HTTP 403：$it）" }
-        ?: "访问被拒绝（HTTP 403，可能被镜像站或防火墙拦截）"
+      return msg?.takeIf { it.isNotBlank() }?.let { "访问被拒绝：$it" } ?: "访问被拒绝 HTTP 403"
     }
     return msg?.takeIf { it.isNotBlank() } ?: fallback ?: "HTTP $code"
   }

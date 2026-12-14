@@ -9,42 +9,36 @@ import live.mehiz.mpvkt.preferences.preference.getEnum
 enum class MobileShaderPreset(
   val id: String,
   val title: String,
-  val subtitle: String,
   val badge: String?,
   val shaderFiles: List<String>,
 ) {
   None(
     id = "none",
     title = "原画",
-    subtitle = "关闭着色器 · 最省电",
     badge = null,
     shaderFiles = emptyList(),
   ),
   QcomSgeds(
     id = "qcom",
     title = "轻锐化",
-    subtitle = "QCOM SGEDS · 极低负载",
     badge = "Q",
     shaderFiles = listOf("QCOM_SGEDS_ms_RT.glsl"),
   ),
   Anime4kFast(
     id = "a4k_fast",
     title = "Anime4K 轻量",
-    subtitle = "Mode A · 推荐日常追番",
     badge = "A4K",
     shaderFiles = listOf("Anime4K_Restore_CNN_M.glsl", "Anime4K_Upscale_CNN_x2_M.glsl"),
   ),
   Anime4kClear(
     id = "a4k_clear",
     title = "Anime4K 清晰",
-    subtitle = "Mode A+ · 线条增强",
     badge = "A4K+",
     shaderFiles = listOf("Anime4K_Restore_CNN_L.glsl", "Anime4K_Upscale_CNN_x2_M.glsl"),
   ),
   Anime4kDenoise(
     id = "a4k_denoise",
     title = "Anime4K 降噪",
-    subtitle = "Mode B · 老番噪点修复",
     badge = "FIX",
     shaderFiles = listOf(
       "Anime4K_Denoise_Bilateral_Mode.glsl",
@@ -55,15 +49,15 @@ enum class MobileShaderPreset(
 }
 
 enum class ChapterSkipMode(val title: String, val shortLabel: String) {
-  Prompt("询问跳过", "询问"),
-  Auto("自动跳过", "自动"),
+  Prompt("询问", "询问"),
+  Auto("自动", "自动"),
   Off("关闭", "关"),
 }
 
 enum class BangumiSyncMode(val title: String, val shortLabel: String) {
-  Prompt("片尾询问", "询问"),
-  Auto("自动同步", "自动"),
-  Off("仅手动", "手动"),
+  Prompt("询问", "询问"),
+  Auto("自动", "自动"),
+  Off("手动", "手动"),
 }
 
 @Inject
@@ -77,6 +71,8 @@ class PorcelainPreferences(preferenceStore: PreferenceStore) {
   val skipOp = preferenceStore.getBoolean("porcelain_skip_op", true)
   val skipEd = preferenceStore.getBoolean("porcelain_skip_ed", true)
   val skipPreview = preferenceStore.getBoolean("porcelain_skip_preview", false)
+  val customOpNames = preferenceStore.getString("porcelain_skip_custom_op", "")
+  val customEdNames = preferenceStore.getString("porcelain_skip_custom_ed", "")
 
   // M2: Native 120Hz Danmaku engine & style
   val danmakuEnabled = preferenceStore.getBoolean("porcelain_dm_enabled", true)
@@ -204,6 +200,22 @@ class PorcelainPreferences(preferenceStore: PreferenceStore) {
       }
       return out
     }
+
+    fun parseCustomChapterNames(raw: String): List<String> {
+      if (raw.isBlank()) return emptyList()
+      val seen = HashSet<String>()
+      val out = ArrayList<String>()
+      raw.split(',', '，', '、', ';', '；', '\r', '\n').forEach { part ->
+        val kw = part.trim()
+        if (kw.isNotEmpty() && seen.add(kw.lowercase())) {
+          out.add(kw)
+        }
+      }
+      return out
+    }
+
+    fun normalizeCustomChapterNames(raw: String): String =
+      parseCustomChapterNames(raw).joinToString(", ")
 
     fun danmakuServerShortLabel(url: String?, compact: Boolean = false): String {
       val norm = normalizeDanmakuServerUrl(url.orEmpty()) ?: DEFAULT_DANMAKU_API

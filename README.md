@@ -42,7 +42,6 @@
 | mpvKt | [abdallahmehiz/mpvKt](https://github.com/abdallahmehiz/mpvKt) | Apache-2.0 |
 | Anime4K 着色器 | [bloc97/Anime4K](https://github.com/bloc97/Anime4K) | MIT |
 | QCOM SGEDS 着色器 | [SnapdragonStudios/snapdragon-gsr](https://github.com/SnapdragonStudios/snapdragon-gsr) | Snapdragon GSR License |
-| hdeband 去色带 | an3223 / [mpv_PlayKit](https://github.com/hooke007/mpv_PlayKit) | LGPL-2.1 |
 | 弹幕生态参考 | 弹弹play 开放接口 / [uosc_danmaku](https://github.com/Tony15246/uosc_danmaku) | MIT |
 
 <details>

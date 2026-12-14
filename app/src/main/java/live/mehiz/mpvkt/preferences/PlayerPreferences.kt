@@ -27,14 +27,8 @@ class PlayerPreferences(preferenceStore: PreferenceStore) {
   val volumeGesture = preferenceStore.getBoolean("volume_brightness", true)
 
   val videoAspect = preferenceStore.getEnum("video_aspect", VideoAspect.Fit)
-  val currentChaptersIndicator = preferenceStore.getBoolean("show_video_chapter_indicator", true)
-  val showChaptersButton = preferenceStore.getBoolean("show_video_chapters_button")
 
   val defaultSpeed = preferenceStore.getFloat("default_speed", 1f)
-  val speedPresets = preferenceStore.getStringSet(
-    "default_speed_presets",
-    setOf("0.25", "0.5", "0.75", "1.0", "1.25", "1.5", "1.75", "2.0", "2.5", "3.0", "3.5", "4.0"),
-  )
   val displayVolumeAsPercentage = preferenceStore.getBoolean("display_volume_as_percentage", true)
   val swapVolumeAndBrightness = preferenceStore.getBoolean("display_volume_on_right")
   val showLoadingCircle = preferenceStore.getBoolean("show_loading_circle", true)
@@ -53,6 +47,4 @@ class PlayerPreferences(preferenceStore: PreferenceStore) {
   val playerTimeToDisappear = preferenceStore.getInt("player_time_to_disappear", 4000)
 
   val panelTransparency = preferenceStore.getFloat("panel_transparency", 0.6f)
-
-  val primaryCustomButtonId = preferenceStore.getInt("player_custom_button_id", 0)
 }

@@ -51,7 +51,6 @@ import kotlinx.coroutines.withContext
 import live.mehiz.mpvkt.App
 import live.mehiz.mpvkt.R
 import live.mehiz.mpvkt.bangumi.BangumiLibraryStore
-import live.mehiz.mpvkt.database.entities.CustomButtonEntity
 import live.mehiz.mpvkt.database.entities.PlaybackStateEntity
 import live.mehiz.mpvkt.ui.home.LocalVideoLibrary
 import live.mehiz.mpvkt.ui.player.controls.components.panels.toColorHexString
@@ -400,12 +399,6 @@ class MediaPlaybackService : MediaBrowserServiceCompat() {
   }
 
   private fun postInitOptions() {
-    when (decoderPreferences.debanding.get()) {
-      Debanding.None -> {}
-      Debanding.CPU -> mpv.command("vf", "add", "@deband:gradfun=radius=12")
-      Debanding.GPU -> mpv.setOptionString("deband", "yes")
-    }
-
     advancedPreferences.enabledStatisticsPage.get().let {
       if (it != 0) {
         mpv.command("script-binding", "stats/display-stats-toggle")
@@ -511,33 +504,6 @@ class MediaPlaybackService : MediaBrowserServiceCompat() {
     } catch (e: Exception) {
       Log.e(TAG, "Couldn't copy fonts to application directory: ${e.message}")
     }
-  }
-
-  fun setupCustomButtons(buttons: List<CustomButtonEntity>) {
-    val scriptsDir = fileManager.createDir(fileManager.fromPath(filesDir.path), "scripts")!!
-
-    val customButtonsContent = buildString {
-      appendLine("local lua_modules = mp.find_config_file('scripts')")
-      appendLine("if lua_modules then")
-      appendLine("package.path = package.path .. ';' .. lua_modules .. '/?.lua;' .. lua_modules .. '/?/init.lua'")
-      appendLine("end")
-      appendLine("local mpvkt = require 'mpvkt'")
-      buttons.forEach { button ->
-        appendLine("function button${button.id}()")
-        appendLine(button.content)
-        appendLine("end")
-        appendLine("mp.register_script_message('call_button_${button.id}', button${button.id})")
-        appendLine("function button${button.id}long()")
-        appendLine(button.longPressContent)
-        appendLine("end")
-        appendLine("mp.register_script_message('call_button_${button.id}_long', button${button.id}long)")
-      }
-    }
-
-    val file = File("$scriptsDir/custombuttons.lua")
-      .also { if (!it.exists()) it.createNewFile() }
-    file.writeText(customButtonsContent)
-    mpv.command("load-script", file.absolutePath)
   }
 
   private fun getPlayableUri(intent: Intent): String? {

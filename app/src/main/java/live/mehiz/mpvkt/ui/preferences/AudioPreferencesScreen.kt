@@ -85,7 +85,6 @@ object AudioPreferencesScreen : Screen {
             value = audioPitchCorrection,
             onValueChange = { preferences.audioPitchCorrection.set(it) },
             title = { Text(stringResource(R.string.pref_audio_pitch_correction_title)) },
-            summary = { Text(stringResource(R.string.pref_audio_pitch_correction_summary)) },
           )
           val audioChannel by preferences.audioChannels.collectAsState()
           ListPreference(

@@ -92,16 +92,13 @@ import live.mehiz.mpvkt.R
 import live.mehiz.mpvkt.preferences.ChapterSkipMode
 import live.mehiz.mpvkt.preferences.MobileShaderPreset
 import live.mehiz.mpvkt.preferences.preference.collectAsState
-import live.mehiz.mpvkt.preferences.preference.minusAssign
-import live.mehiz.mpvkt.preferences.preference.plusAssign
-import live.mehiz.mpvkt.ui.custombuttons.getButtons
-import live.mehiz.mpvkt.ui.player.Decoder
 import live.mehiz.mpvkt.ui.player.Panels
 import live.mehiz.mpvkt.ui.player.PlayerActivity
 import live.mehiz.mpvkt.ui.player.PlayerUpdates
 import live.mehiz.mpvkt.ui.player.PlayerViewModel
 import live.mehiz.mpvkt.ui.player.Sheets
 import live.mehiz.mpvkt.ui.player.VideoAspect
+import live.mehiz.mpvkt.ui.player.toFixed
 import live.mehiz.mpvkt.ui.player.controls.components.BrightnessSlider
 import live.mehiz.mpvkt.ui.player.controls.components.ChapterSkipOverlay
 import live.mehiz.mpvkt.ui.player.controls.components.MultipleSpeedPlayerUpdate
@@ -115,7 +112,6 @@ import live.mehiz.mpvkt.ui.player.controls.components.formatSpeedBadge
 import live.mehiz.mpvkt.ui.player.controls.components.panels.SubColorType
 import live.mehiz.mpvkt.ui.player.controls.components.sheets.BangumiEndPromptOverlay
 import live.mehiz.mpvkt.ui.player.controls.components.sheets.DanmakuStylePanelOverlay
-import live.mehiz.mpvkt.ui.player.controls.components.sheets.toFixed
 import live.mehiz.mpvkt.ui.theme.playerRippleConfiguration
 import live.mehiz.mpvkt.ui.theme.spacing
 import kotlin.math.abs
@@ -157,7 +153,6 @@ fun PlayerControls(viewModel: PlayerViewModel, onBackPress: () -> Unit, modifier
 
   val seekText by viewModel.seekText.collectAsState()
   val currentChapter by playback.chapter.collectAsState()
-  val decoder by playerManager.video.decoder.collectAsState()
   val playerTimeToDisappear by playerPreferences.playerTimeToDisappear.collectAsState()
   val chapters by playback.chapters.collectAsState()
   val playlist by playerManager.playlist.collectAsState()
@@ -840,7 +835,7 @@ fun PlayerControls(viewModel: PlayerViewModel, onBackPress: () -> Unit, modifier
         }
       }
     }
-    PlayerSheetsHost(viewModel, chapters, currentChapter, decoder, playbackSpeed, onOpenSheet, onOpenPanel)
+    PlayerSheetsHost(viewModel, chapters, currentChapter, onOpenSheet, onOpenPanel)
     PlayerPanelsHost(viewModel, onOpenPanel)
     if (panelShown == Panels.DanmakuStyle) {
       DanmakuStylePanelOverlay(
@@ -862,8 +857,6 @@ private fun PlayerSheetsHost(
   viewModel: PlayerViewModel,
   chapters: ImmutableList<Segment>,
   currentChapter: Int,
-  decoder: Decoder,
-  playbackSpeed: Float,
   onOpenSheet: (Sheets) -> Unit,
   onOpenPanel: (Panels) -> Unit,
 ) {
@@ -873,18 +866,17 @@ private fun PlayerSheetsHost(
   val subtitles by playerManager.tracks.subtitles.collectAsState()
   val audioTracks by playerManager.tracks.audio.collectAsState()
   val sleepTimerTimeRemaining by playerManager.playback.sleepTimerRemaining.collectAsState()
-  val speedPresets by playerPreferences.speedPresets.collectAsState()
   val backgroundPlayback by playerPreferences.automaticBackgroundPlayback.collectAsState()
   val statisticsPage by playerManager.video.statisticsPage.collectAsState()
   val audioChannels by playerManager.audio.channels.collectAsState()
-  val pitchCorrection by playerManager.audio.pitchCorrection.collectAsState()
-  val customButtons by viewModel.customButtons.collectAsState()
   val shaderPreset by playerManager.shaders.preset.collectAsState()
   val shaderDeband by playerManager.shaders.deband.collectAsState()
   val chapterSkipMode by playerManager.chapterSkip.mode.collectAsState()
   val skipOp by playerManager.chapterSkip.skipOp.collectAsState()
   val skipEd by playerManager.chapterSkip.skipEd.collectAsState()
   val skipPreview by playerManager.chapterSkip.skipPreview.collectAsState()
+  val customOpNames by playerManager.chapterSkip.customOpNames.collectAsState()
+  val customEdNames by playerManager.chapterSkip.customEdNames.collectAsState()
   val detectedSkipChapters by playerManager.chapterSkip.detectedChapters.collectAsState()
   val playlist by playerManager.playlist.collectAsState()
 
@@ -899,16 +891,6 @@ private fun PlayerSheetsHost(
     chapter = chapters.getOrNull(currentChapter),
     chapters = chapters,
     onSeekToChapter = playerManager.playback::seekToChapter,
-    decoder = decoder,
-    onUpdateDecoder = playerManager.video::setDecoder,
-    speed = playbackSpeed,
-    onSpeedChange = { playerManager.playback.setSpeed(it.toFixed(2)) },
-    onMakeDefaultSpeed = { playerManager.playback.setDefaultSpeed(it.toFixed(2)) },
-    onAddSpeedPreset = { playerPreferences.speedPresets += it.toFixed(2).toString() },
-    onRemoveSpeedPreset = { playerPreferences.speedPresets -= it.toFixed(2).toString() },
-    onResetSpeedPresets = playerPreferences.speedPresets::delete,
-    speedPresets = speedPresets.map { it.toFloat() }.sorted(),
-    onResetDefaultSpeed = playerManager.playback::resetSpeed,
     // Shader preset sheet
     shaderPreset = shaderPreset,
     shaderDeband = shaderDeband,
@@ -925,11 +907,14 @@ private fun PlayerSheetsHost(
     skipOp = skipOp,
     skipEd = skipEd,
     skipPreview = skipPreview,
+    customOpNames = customOpNames,
+    customEdNames = customEdNames,
     detectedSkipChapters = detectedSkipChapters,
     onChapterSkipModeChange = playerManager.chapterSkip::setMode,
     onSkipOpChange = playerManager.chapterSkip::setSkipOp,
     onSkipEdChange = playerManager.chapterSkip::setSkipEd,
     onSkipPreviewChange = playerManager.chapterSkip::setSkipPreview,
+    onSaveCustomSkipNames = playerManager.chapterSkip::setCustomNames,
     // Playlist sheet
     playlist = playlist,
     onSelectPlaylistIndex = playerManager::playPlaylistIndex,
@@ -946,12 +931,7 @@ private fun PlayerSheetsHost(
     onBackgroundPlaybackChange = playerPreferences.automaticBackgroundPlayback::set,
     onStatisticsPageChange = playerManager.video::setStatisticsPage,
     onAudioChannelsChange = playerManager.audio::setChannels,
-    onCustomButtonClick = playerManager::runCustomButton,
-    onCustomButtonLongClick = { playerManager.runCustomButton(it, longPress = true) },
-    buttons = customButtons.getButtons().toImmutableList(),
     onOpenPanel = onOpenPanel,
-    onPitchCorrectionChange = playerManager.audio::setPitchCorrection,
-    pitchCorrection = pitchCorrection,
     onDismissRequest = { onOpenSheet(Sheets.None) },
   )
 }
@@ -965,7 +945,6 @@ private fun PlayerPanelsHost(viewModel: PlayerViewModel, onOpenPanel: (Panels) -
   val panel by viewModel.panelShown.collectAsState()
   var subtitleColorType by remember { mutableStateOf(SubColorType.Text) }
   val currentSubtitleColor by subtitles.colors.getValue(subtitleColorType).collectAsState()
-  val debandSettings = video.debandSettings.mapValues { it.value.collectAsState().value }
   val filterValues = video.filters.mapValues { it.value.collectAsState().value }
 
   PlayerPanels(
@@ -1013,15 +992,10 @@ private fun PlayerPanelsHost(viewModel: PlayerViewModel, onOpenPanel: (Panels) -
     onAudioDelayChange = audio::setDelay,
     onAudioDelayApply = audio::saveDelayAsDefault,
     onAudioDelayReset = audio::resetDelay,
-    onDebandChange = video::setDebanding,
-    onDebandReset = video::resetDebanding,
-    onDebandSettingsChange = video::setDebandSetting,
     onVideoFilterChange = video::setFilter,
     onFilterReset = video::resetFilters,
-    deband = video.debanding.collectAsState().value,
     isGpuNextEnabled = video.isGpuNext.collectAsState().value,
     filterValue = { filterValues[it] ?: 0 },
-    debandSettings = { debandSettings[it] ?: 0 },
     modifier = Modifier,
   )
 }

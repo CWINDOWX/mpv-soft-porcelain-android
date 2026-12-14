@@ -66,7 +66,7 @@ object GitHubUpdateChecker {
         when {
           listResp.code == 404 -> return UpdateCheckResult.UpToDate(latestTag = null)
           !listResp.isSuccessful -> {
-            return UpdateCheckResult.Error(listResp.error ?: "GitHub 请求失败 (HTTP ${listResp.code})")
+            return UpdateCheckResult.Error(listResp.error ?: "请求失败 HTTP ${listResp.code}")
           }
           else -> {
             val arr = runCatching { json.parseToJsonElement(listResp.body).jsonArray }.getOrNull()
@@ -76,9 +76,9 @@ object GitHubUpdateChecker {
         }
       }
 
-      latestResp.code == 403 -> return UpdateCheckResult.Error("GitHub API 请求频率受限，请稍后再试")
+      latestResp.code == 403 -> return UpdateCheckResult.Error("请求过于频繁")
 
-      else -> return UpdateCheckResult.Error(latestResp.error ?: "检查更新失败 (HTTP ${latestResp.code})")
+      else -> return UpdateCheckResult.Error(latestResp.error ?: "检查更新失败 HTTP ${latestResp.code}")
     }
 
     if (releaseObj == null) return UpdateCheckResult.UpToDate(latestTag = null)

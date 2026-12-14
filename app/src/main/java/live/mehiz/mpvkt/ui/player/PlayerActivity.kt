@@ -125,8 +125,6 @@ class PlayerActivity : AppCompatActivity() {
     viewModel.eventFlow
       .onEach { event ->
         when (event) {
-          is PlayerViewModel.Event.SetupCustomButtons -> service.setupCustomButtons(event.buttons)
-
           is PlayerViewModel.Event.ChangeBrightness -> changeBrightnessTo(event.brightness)
 
           is PlayerViewModel.Event.ApplyVideoAspect -> service.playerManager.video.setAspect(
@@ -462,7 +460,7 @@ class PlayerActivity : AppCompatActivity() {
 
       PlayerOrientation.Landscape -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
 
-      PlayerOrientation.ReverseLandscape -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+      PlayerOrientation.ReverseLandscape -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
 
       PlayerOrientation.SensorLandscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     }
@@ -481,9 +479,9 @@ class PlayerActivity : AppCompatActivity() {
         viewModel.displayVolumeSlider()
       }
 
-      KeyEvent.KEYCODE_DPAD_RIGHT -> viewModel.handleLeftDoubleTap()
+      KeyEvent.KEYCODE_DPAD_RIGHT -> viewModel.handleRightDoubleTap()
 
-      KeyEvent.KEYCODE_DPAD_LEFT -> viewModel.handleRightDoubleTap()
+      KeyEvent.KEYCODE_DPAD_LEFT -> viewModel.handleLeftDoubleTap()
 
       KeyEvent.KEYCODE_SPACE -> viewModel.pauseUnpause()
 

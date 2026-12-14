@@ -12,9 +12,7 @@ import dev.zacsweers.metrox.viewmodel.ViewModelGraph
 import kotlinx.serialization.json.Json
 import live.mehiz.mpvkt.database.Migrations
 import live.mehiz.mpvkt.database.MpvKtDatabase
-import live.mehiz.mpvkt.database.repository.CustomButtonRepositoryImpl
 import live.mehiz.mpvkt.database.repository.PlaybackStateRepositoryImpl
-import live.mehiz.mpvkt.domain.custombuttons.repository.CustomButtonRepository
 import live.mehiz.mpvkt.domain.playbackstate.repository.PlaybackStateRepository
 import live.mehiz.mpvkt.preferences.AdvancedPreferences
 import live.mehiz.mpvkt.preferences.AppearancePreferences
@@ -34,7 +32,6 @@ interface AppGraph : ViewModelGraph {
   val fileManager: FileManager
 
   val database: MpvKtDatabase
-  val customButtonRepository: CustomButtonRepository
   val playbackStateRepository: PlaybackStateRepository
 
   val playerPreferences: PlayerPreferences
@@ -45,8 +42,6 @@ interface AppGraph : ViewModelGraph {
   val advancedPreferences: AdvancedPreferences
   val gesturePreferences: GesturePreferences
   val porcelainPreferences: PorcelainPreferences
-
-  @Binds val CustomButtonRepositoryImpl.bind: CustomButtonRepository
 
   @Binds val PlaybackStateRepositoryImpl.bind: PlaybackStateRepository
 

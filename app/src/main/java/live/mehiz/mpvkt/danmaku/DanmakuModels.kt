@@ -32,7 +32,7 @@ enum class DanmakuFontOption(val id: String, val label: String) {
 }
 
 enum class DanmakuChConvert(val code: Int, val label: String) {
-  Original(0, "原样"),
+  Original(0, "原文"),
   Simplified(1, "简体"),
   Traditional(2, "繁体"),
   ;

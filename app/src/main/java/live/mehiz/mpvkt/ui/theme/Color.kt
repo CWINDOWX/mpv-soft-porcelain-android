@@ -104,7 +104,6 @@ val surfaceContainerHighestDark = Color(0xFF314059)
 
 enum class AppTheme(
   val displayName: String,
-  val subtitle: String,
   val isDark: Boolean,
   val previewBg: Color,
   val previewSurface: Color,
@@ -113,7 +112,6 @@ enum class AppTheme(
 ) {
   Porcelain(
     displayName = "柔雾瓷白",
-    subtitle = "瓷白浅底 · 静谧钴蓝",
     isDark = false,
     previewBg = Color(0xFFF4F6FA),
     previewSurface = Color(0xFFFFFFFF),
@@ -122,7 +120,6 @@ enum class AppTheme(
   ),
   Sakura(
     displayName = "樱雾浅粉",
-    subtitle = "樱雾奶白 · 淡雅绯樱",
     isDark = false,
     previewBg = Color(0xFFFBF4F6),
     previewSurface = Color(0xFFFFFFFF),
@@ -131,7 +128,6 @@ enum class AppTheme(
   ),
   Celadon(
     displayName = "青瓷抹茶",
-    subtitle = "冰青瓷白 · 温润竹绿",
     isDark = false,
     previewBg = Color(0xFFF2F7F4),
     previewSurface = Color(0xFFFFFFFF),
@@ -140,7 +136,6 @@ enum class AppTheme(
   ),
   Amber(
     displayName = "暖纸琥珀",
-    subtitle = "暖杏米纸 · 温润琥珀",
     isDark = false,
     previewBg = Color(0xFFFAF6EF),
     previewSurface = Color(0xFFFFFDF9),
@@ -149,7 +144,6 @@ enum class AppTheme(
   ),
   Midnight(
     displayName = "暮夜深蓝",
-    subtitle = "暮夜深蓝 · 晴空柔蓝",
     isDark = true,
     previewBg = Color(0xFF161E2B),
     previewSurface = Color(0xFF212C3E),
@@ -158,7 +152,6 @@ enum class AppTheme(
   ),
   Obsidian(
     displayName = "极夜墨黑",
-    subtitle = "极夜深墨 · 冰雾蓝白",
     isDark = true,
     previewBg = Color(0xFF0E1117),
     previewSurface = Color(0xFF191F29),

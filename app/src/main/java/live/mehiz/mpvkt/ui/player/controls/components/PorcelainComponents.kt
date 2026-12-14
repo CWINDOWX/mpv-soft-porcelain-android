@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -47,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -295,6 +297,164 @@ fun formatSpeedBadge(speed: Float): String {
   return "${s}x"
 }
 
+data class MagneticTrackTick(
+  val norm: Float,
+  val major: Boolean = true,
+)
+
+@Composable
+fun PorcelainMagneticTrack(
+  norm: Float,
+  ticks: List<MagneticTrackTick>,
+  onNormChange: (Float) -> Pair<Float, Boolean>,
+  onValueResolved: (Float) -> Unit,
+  modifier: Modifier = Modifier,
+  height: Dp = 28.dp,
+  thumbRadius: Dp = 7.5.dp,
+  trackHeight: Dp = 5.dp,
+  touchPad: Dp = 8.dp,
+  onInteraction: () -> Unit = {},
+  onDoubleTap: (() -> Unit)? = null,
+  pointerKey: Any = Unit,
+) {
+  val cs = MaterialTheme.colorScheme
+  val haptics = LocalHapticFeedback.current
+  var lastSnappedValue by remember { mutableStateOf<Float?>(null) }
+  val currentOnNormChange by rememberUpdatedState(onNormChange)
+  val currentOnValueResolved by rememberUpdatedState(onValueResolved)
+  val currentOnInteraction by rememberUpdatedState(onInteraction)
+  val currentOnDoubleTap by rememberUpdatedState(onDoubleTap)
+
+  val trackColor = cs.outlineVariant
+  val activeColor = cs.primary
+  val mutedColor = cs.onSurfaceVariant
+  val surfaceBrightColor = cs.surfaceBright
+  val primaryContainerColor = cs.primaryContainer
+  val shadowColor = cs.onSurface.copy(alpha = 0.14f)
+
+  Box(
+    modifier = modifier
+      .fillMaxWidth()
+      .height(height)
+      .pointerInput(pointerKey) {
+        detectTapGestures(
+          onDoubleTap = if (currentOnDoubleTap != null) {
+            {
+              currentOnInteraction()
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              currentOnDoubleTap?.invoke()
+            }
+          } else {
+            null
+          },
+          onTap = { offset ->
+            currentOnInteraction()
+            val padPx = touchPad.toPx()
+            val trackW = (size.width - padPx * 2).coerceAtLeast(1f)
+            val t = ((offset.x - padPx) / trackW).coerceIn(0f, 1f)
+            val (newVal, snapped) = currentOnNormChange(t)
+            if (snapped) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            currentOnValueResolved(newVal)
+          },
+        )
+      }
+      .pointerInput(pointerKey) {
+        detectHorizontalDragGestures(
+          onDragStart = { offset ->
+            currentOnInteraction()
+            val padPx = touchPad.toPx()
+            val trackW = (size.width - padPx * 2).coerceAtLeast(1f)
+            val t = ((offset.x - padPx) / trackW).coerceIn(0f, 1f)
+            val (newVal, snapped) = currentOnNormChange(t)
+            lastSnappedValue = if (snapped) newVal else null
+            currentOnValueResolved(newVal)
+          },
+          onHorizontalDrag = { change, _ ->
+            change.consume()
+            currentOnInteraction()
+            val padPx = touchPad.toPx()
+            val trackW = (size.width - padPx * 2).coerceAtLeast(1f)
+            val t = ((change.position.x - padPx) / trackW).coerceIn(0f, 1f)
+            val (newVal, snapped) = currentOnNormChange(t)
+            if (snapped && lastSnappedValue != newVal) {
+              lastSnappedValue = newVal
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            } else if (!snapped) {
+              lastSnappedValue = null
+            }
+            currentOnValueResolved(newVal)
+          },
+        )
+      },
+  ) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val thumbR = thumbRadius.toPx()
+      val trH = trackHeight.toPx()
+      val trAx = thumbR
+      val trBx = size.width - thumbR
+      val trW = (trBx - trAx).coerceAtLeast(1f)
+      val cy = size.height / 2f
+      val fillX = trAx + trW * norm
+
+      drawRoundRect(
+        color = trackColor,
+        topLeft = Offset(trAx, cy - trH / 2f),
+        size = Size(trW, trH),
+        cornerRadius = CornerRadius(trH / 2f, trH / 2f),
+      )
+      if (fillX > trAx + 1f) {
+        drawRoundRect(
+          color = activeColor,
+          topLeft = Offset(trAx, cy - trH / 2f),
+          size = Size(fillX - trAx, trH),
+          cornerRadius = CornerRadius(trH / 2f, trH / 2f),
+        )
+      }
+
+      val majorR = (thumbRadius.value * 0.36f).dp.toPx()
+      val minorR = 2.2.dp.toPx()
+      for (tick in ticks) {
+        val sx = trAx + trW * tick.norm
+        val passed = tick.norm <= norm + 0.005f
+        if (tick.major) {
+          drawCircle(
+            color = if (passed) activeColor else mutedColor.copy(alpha = 0.52f),
+            radius = majorR + 1.0.dp.toPx(),
+            center = Offset(sx, cy),
+          )
+          drawCircle(
+            color = surfaceBrightColor,
+            radius = majorR - 0.3.dp.toPx(),
+            center = Offset(sx, cy),
+          )
+        } else {
+          drawCircle(
+            color = if (passed) primaryContainerColor else surfaceBrightColor.copy(alpha = 0.90f),
+            radius = minorR,
+            center = Offset(sx, cy),
+          )
+        }
+      }
+
+      drawCircle(
+        color = shadowColor,
+        radius = thumbR + 1.3.dp.toPx(),
+        center = Offset(fillX, cy + 0.9.dp.toPx()),
+      )
+      drawCircle(
+        color = activeColor,
+        radius = thumbR,
+        center = Offset(fillX, cy),
+      )
+      drawCircle(
+        color = surfaceBrightColor,
+        radius = thumbR - (thumbRadius.value * 0.29f).dp.toPx(),
+        center = Offset(fillX, cy),
+      )
+    }
+  }
+}
+
 @Composable
 fun PorcelainSpeedPopup(
   speed: Float,
@@ -307,14 +467,7 @@ fun PorcelainSpeedPopup(
   val haptics = LocalHapticFeedback.current
   val isCustom = abs(speed - 1.0f) >= 0.005f
   val norm = speedToNorm(speed)
-  var lastSnappedValue by remember { mutableStateOf<Float?>(null) }
-
-  val trackColor = cs.outlineVariant
-  val activeColor = cs.primary
-  val mutedColor = cs.onSurfaceVariant
-  val surfaceBrightColor = cs.surfaceBright
-  val primaryContainerColor = cs.primaryContainer
-  val shadowColor = cs.onSurface.copy(alpha = 0.14f)
+  val speedTicks = remember { SPEED_SNAPS.map { MagneticTrackTick(speedToNorm(it.value), it.major) } }
 
   Surface(
     modifier = modifier
@@ -381,129 +534,18 @@ fun PorcelainSpeedPopup(
 
       Spacer(modifier = Modifier.height(10.dp))
 
-      // Tactile logarithmic slider with magnetic snap points
-      Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(34.dp)
-          .pointerInput(Unit) {
-            detectTapGestures(
-              onDoubleTap = {
-                clickEvent()
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onReset()
-              },
-              onTap = { offset ->
-                clickEvent()
-                val padPx = 10.dp.toPx()
-                val trackW = (size.width - padPx * 2).coerceAtLeast(1f)
-                val t = ((offset.x - padPx) / trackW).coerceIn(0f, 1f)
-                val (newVal, snapped) = normToSpeed(t)
-                if (snapped) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onSpeedChange(newVal)
-              },
-            )
-          }
-          .pointerInput(Unit) {
-            detectHorizontalDragGestures(
-              onDragStart = { offset ->
-                clickEvent()
-                val padPx = 10.dp.toPx()
-                val trackW = (size.width - padPx * 2).coerceAtLeast(1f)
-                val t = ((offset.x - padPx) / trackW).coerceIn(0f, 1f)
-                val (newVal, snapped) = normToSpeed(t)
-                lastSnappedValue = if (snapped) newVal else null
-                onSpeedChange(newVal)
-              },
-              onHorizontalDrag = { change, _ ->
-                change.consume()
-                clickEvent()
-                val padPx = 10.dp.toPx()
-                val trackW = (size.width - padPx * 2).coerceAtLeast(1f)
-                val t = ((change.position.x - padPx) / trackW).coerceIn(0f, 1f)
-                val (newVal, snapped) = normToSpeed(t)
-                if (snapped && lastSnappedValue != newVal) {
-                  lastSnappedValue = newVal
-                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                } else if (!snapped) {
-                  lastSnappedValue = null
-                }
-                onSpeedChange(newVal)
-              },
-            )
-          },
-      ) {
-        Canvas(modifier = Modifier.fillMaxWidth().height(34.dp)) {
-          val thumbR = 9.dp.toPx()
-          val trackH = 6.dp.toPx()
-          val trAx = thumbR
-          val trBx = size.width - thumbR
-          val trW = (trBx - trAx).coerceAtLeast(1f)
-          val cy = size.height / 2f
-          val fillX = trAx + trW * norm
-
-          // Base track
-          drawRoundRect(
-            color = trackColor,
-            topLeft = Offset(trAx, cy - trackH / 2f),
-            size = Size(trW, trackH),
-            cornerRadius = CornerRadius(trackH / 2f, trackH / 2f),
-          )
-          // Active primary fill
-          if (fillX > trAx + 1f) {
-            drawRoundRect(
-              color = activeColor,
-              topLeft = Offset(trAx, cy - trackH / 2f),
-              size = Size(fillX - trAx, trackH),
-              cornerRadius = CornerRadius(trackH / 2f, trackH / 2f),
-            )
-          }
-
-          // Snap dots
-          val majorR = 3.5.dp.toPx()
-          val minorR = 2.2.dp.toPx()
-          for (sp in SPEED_SNAPS) {
-            val st = speedToNorm(sp.value)
-            val sx = trAx + trW * st
-            val passed = st <= norm + 0.005f
-            if (sp.major) {
-              drawCircle(
-                color = if (passed) activeColor else mutedColor.copy(alpha = 0.55f),
-                radius = majorR + 1.2.dp.toPx(),
-                center = Offset(sx, cy),
-              )
-              drawCircle(
-                color = surfaceBrightColor,
-                radius = majorR - 0.3.dp.toPx(),
-                center = Offset(sx, cy),
-              )
-            } else {
-              drawCircle(
-                color = if (passed) primaryContainerColor else surfaceBrightColor.copy(alpha = 0.90f),
-                radius = minorR,
-                center = Offset(sx, cy),
-              )
-            }
-          }
-
-          // Concentric smooth thumb handle
-          drawCircle(
-            color = shadowColor,
-            radius = thumbR + 1.5.dp.toPx(),
-            center = Offset(fillX, cy + 1.dp.toPx()),
-          )
-          drawCircle(
-            color = activeColor,
-            radius = thumbR,
-            center = Offset(fillX, cy),
-          )
-          drawCircle(
-            color = surfaceBrightColor,
-            radius = thumbR - 2.6.dp.toPx(),
-            center = Offset(fillX, cy),
-          )
-        }
-      }
+      PorcelainMagneticTrack(
+        norm = norm,
+        ticks = speedTicks,
+        onNormChange = ::normToSpeed,
+        onValueResolved = onSpeedChange,
+        height = 34.dp,
+        thumbRadius = 9.dp,
+        trackHeight = 6.dp,
+        touchPad = 10.dp,
+        onInteraction = clickEvent,
+        onDoubleTap = onReset,
+      )
 
       // Major tick labels evenly at 0 / 25 / 50 / 75 / 100%
       Row(

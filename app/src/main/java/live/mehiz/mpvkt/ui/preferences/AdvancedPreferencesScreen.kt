@@ -212,7 +212,6 @@ object AdvancedPreferencesScreen : Screen {
           val clipboard = LocalClipboardManager.current
           Preference(
             title = { Text(stringResource(R.string.pref_advanced_dump_logs_title)) },
-            summary = { Text(stringResource(R.string.pref_advanced_dump_logs_summary)) },
             onClick = {
               scope.launch(Dispatchers.IO) {
                 val deviceInfo = CrashActivity.collectDeviceInfo()
@@ -228,7 +227,6 @@ object AdvancedPreferencesScreen : Screen {
             value = verboseLogging,
             onValueChange = preferences.verboseLogging::set,
             title = { Text(stringResource(R.string.pref_advanced_verbose_logging_title)) },
-            summary = { Text(stringResource(R.string.pref_advanced_verbose_logging_summary)) },
           )
           var isConfirmDialogShown by remember { mutableStateOf(false) }
           val mpvKtDatabase = App.graph.database
@@ -241,7 +239,7 @@ object AdvancedPreferencesScreen : Screen {
               stringResource(R.string.pref_advanced_clear_playback_history_confirm_title),
               stringResource(R.string.pref_advanced_clear_playback_history_confirm_subtitle),
               onConfirm = {
-                scope.launch(Dispatchers.IO) { mpvKtDatabase.videoDataDao() }
+                scope.launch(Dispatchers.IO) { mpvKtDatabase.videoDataDao().clearAllPlaybackStates() }
                 isConfirmDialogShown = false
                 Toast.makeText(
                   context,
@@ -255,7 +253,9 @@ object AdvancedPreferencesScreen : Screen {
           Preference(
             title = { Text(text = stringResource(id = R.string.pref_advanced_clear_mpv_conf_cache)) },
             onClick = {
-              fileManager.deleteContent(fileManager.fromPath(context.filesDir.path))
+              File(context.filesDir, "mpv.conf").delete()
+              File(context.filesDir, "input.conf").delete()
+              File(context.filesDir, "scripts").deleteRecursively()
               Toast.makeText(
                 context,
                 context.getString(R.string.pref_advanced_cleared_mpv_conf_cache),

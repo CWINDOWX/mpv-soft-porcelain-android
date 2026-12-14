@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import kotlinx.serialization.Serializable
@@ -25,7 +26,8 @@ import live.mehiz.mpvkt.R
 import live.mehiz.mpvkt.preferences.preference.collectAsState
 import live.mehiz.mpvkt.presentation.Screen
 import live.mehiz.mpvkt.ui.player.PlayerOrientation
-import live.mehiz.mpvkt.ui.player.controls.components.sheets.toFixed
+import live.mehiz.mpvkt.ui.player.SingleActionGesture
+import live.mehiz.mpvkt.ui.player.toFixed
 import live.mehiz.mpvkt.ui.utils.LocalBackStack
 import me.zhanghai.compose.preference.ListPreference
 import me.zhanghai.compose.preference.PreferenceCategory
@@ -40,6 +42,7 @@ object PlayerPreferencesScreen : Screen {
     val backstack = LocalBackStack.current
     val context = LocalContext.current
     val preferences = App.graph.playerPreferences
+    val gesturePreferences = App.graph.gesturePreferences
     Scaffold(
       topBar = {
         TopAppBar(
@@ -92,7 +95,7 @@ object PlayerPreferencesScreen : Screen {
           SwitchPreference(
             value = enterBackgroundPlaybackAutomatically,
             onValueChange = preferences.automaticBackgroundPlayback::set,
-            title = { Text("Background Playback") },
+            title = { Text(stringResource(R.string.pref_enable_background_playback)) },
           )
           val closeAtEOF by preferences.closeAfterReachingEndOfVideo.collectAsState()
           SwitchPreference(
@@ -126,7 +129,15 @@ object PlayerPreferencesScreen : Screen {
             value = preciseSeeking,
             onValueChange = preferences.preciseSeeking::set,
             title = { Text(stringResource(R.string.pref_player_precise_seeking_title)) },
-            summary = { Text(stringResource(R.string.pref_player_precise_seeking_summary)) },
+          )
+          val doubleTapToSeekDuration by gesturePreferences.doubleTapToSeekDuration.collectAsState()
+          ListPreference(
+            value = doubleTapToSeekDuration,
+            onValueChange = gesturePreferences.doubleTapToSeekDuration::set,
+            values = listOf(3, 5, 10, 15, 20, 25, 30),
+            valueToText = { AnnotatedString(context.resources.getQuantityString(R.plurals.seconds, it, it)) },
+            title = { Text(stringResource(R.string.pref_player_double_tap_seek_duration)) },
+            summary = { Text(pluralStringResource(R.plurals.seconds, doubleTapToSeekDuration, doubleTapToSeekDuration)) },
           )
           val showDoubleTapOvals by preferences.showDoubleTapOvals.collectAsState()
           SwitchPreference(
@@ -179,6 +190,63 @@ object PlayerPreferencesScreen : Screen {
             onSliderValueChange = { preferences.holdForMultipleSpeed.set(it.toFixed(2)) },
             sliderValue = holdForMultipleSpeed,
           )
+          val leftGesture by gesturePreferences.leftSingleActionGesture.collectAsState()
+          ListPreference(
+            value = leftGesture,
+            onValueChange = gesturePreferences.leftSingleActionGesture::set,
+            values = SingleActionGesture.entries,
+            valueToText = { AnnotatedString(context.getString(it.titleRes)) },
+            title = { Text(stringResource(R.string.pref_gesture_double_tap_left_title)) },
+            summary = { Text(stringResource(leftGesture.titleRes)) },
+          )
+          val centerGesture by gesturePreferences.centerSingleActionGesture.collectAsState()
+          ListPreference(
+            value = centerGesture,
+            onValueChange = gesturePreferences.centerSingleActionGesture::set,
+            values = SingleActionGesture.entries.filter { it != SingleActionGesture.Seek },
+            valueToText = { AnnotatedString(context.getString(it.titleRes)) },
+            title = { Text(stringResource(R.string.pref_gesture_double_tap_center_title)) },
+            summary = { Text(stringResource(centerGesture.titleRes)) },
+          )
+          val rightGesture by gesturePreferences.rightSingleActionGesture.collectAsState()
+          ListPreference(
+            value = rightGesture,
+            onValueChange = gesturePreferences.rightSingleActionGesture::set,
+            values = SingleActionGesture.entries,
+            valueToText = { AnnotatedString(context.getString(it.titleRes)) },
+            title = { Text(stringResource(R.string.pref_gesture_double_tap_right_title)) },
+            summary = { Text(stringResource(rightGesture.titleRes)) },
+          )
+          PreferenceCategory(
+            title = { Text(stringResource(R.string.pref_gesture_media_title)) },
+          )
+          val mediaPreviousGesture by gesturePreferences.mediaPreviousGesture.collectAsState()
+          ListPreference(
+            value = mediaPreviousGesture,
+            onValueChange = gesturePreferences.mediaPreviousGesture::set,
+            values = SingleActionGesture.entries,
+            valueToText = { AnnotatedString(context.getString(it.titleRes)) },
+            title = { Text(stringResource(R.string.pref_gesture_media_previous)) },
+            summary = { Text(stringResource(mediaPreviousGesture.titleRes)) },
+          )
+          val mediaPlayGesture by gesturePreferences.mediaPlayGesture.collectAsState()
+          ListPreference(
+            value = mediaPlayGesture,
+            onValueChange = gesturePreferences.mediaPlayGesture::set,
+            values = SingleActionGesture.entries.filter { it != SingleActionGesture.Seek },
+            valueToText = { AnnotatedString(context.getString(it.titleRes)) },
+            title = { Text(stringResource(R.string.pref_gesture_media_play)) },
+            summary = { Text(stringResource(mediaPlayGesture.titleRes)) },
+          )
+          val mediaNextGesture by gesturePreferences.mediaNextGesture.collectAsState()
+          ListPreference(
+            value = mediaNextGesture,
+            onValueChange = gesturePreferences.mediaNextGesture::set,
+            values = SingleActionGesture.entries,
+            valueToText = { AnnotatedString(context.getString(it.titleRes)) },
+            title = { Text(stringResource(R.string.pref_gesture_media_next)) },
+            summary = { Text(stringResource(mediaNextGesture.titleRes)) },
+          )
           PreferenceCategory(
             title = { Text(stringResource(R.string.pref_player_controls)) },
           )
@@ -205,20 +273,6 @@ object PlayerPreferencesScreen : Screen {
             value = showLoadingCircle,
             onValueChange = preferences.showLoadingCircle::set,
             title = { Text(stringResource(R.string.pref_player_controls_show_loading_circle)) },
-          )
-          val showChaptersButton by preferences.showChaptersButton.collectAsState()
-          SwitchPreference(
-            value = showChaptersButton,
-            onValueChange = preferences.showChaptersButton::set,
-            title = { Text(stringResource(R.string.pref_player_controls_show_chapters_button)) },
-            summary = { Text(stringResource(R.string.pref_player_controls_show_chapters_summary)) },
-          )
-          val showChapterIndicator by preferences.currentChaptersIndicator.collectAsState()
-          SwitchPreference(
-            value = showChapterIndicator,
-            onValueChange = preferences.currentChaptersIndicator::set,
-            title = { Text(stringResource(R.string.pref_player_controls_show_chapter_indicator)) },
-            summary = { Text(stringResource(R.string.pref_player_controls_show_chapters_summary)) },
           )
 
           PreferenceCategory(

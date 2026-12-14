@@ -107,11 +107,6 @@ object SubtitlesPreferencesScreen : Screen {
             value = autoloadExternal,
             onValueChange = { preferences.autoLoadExternal.set(it) },
             title = { Text(text = stringResource(id = R.string.pref_subtitles_autoload_title)) },
-            summary = {
-              Text(
-                text = stringResource(id = R.string.pref_subtitles_autoload_summary),
-              )
-            },
           )
         }
       }

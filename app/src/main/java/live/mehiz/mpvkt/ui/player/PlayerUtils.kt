@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.Json
+import kotlin.math.pow
+import kotlin.math.roundToInt
 
 internal fun Uri.openContentFd(context: Context): String? =
   context.contentResolver.openFileDescriptor(this, "r")?.detachFd()?.let {
@@ -68,4 +70,9 @@ internal fun <T : Any, R> StateFlow<T?>.mapState(
 ): StateFlow<R> {
   fun convert(value: T?): R = value?.let { runCatching { transform(it) }.getOrNull() } ?: default()
   return map(::convert).stateIn(scope, SharingStarted.Eagerly, convert(value))
+}
+
+fun Float.toFixed(precision: Int = 1): Float {
+  val factor = 10.0f.pow(precision)
+  return (this * factor).roundToInt() / factor
 }

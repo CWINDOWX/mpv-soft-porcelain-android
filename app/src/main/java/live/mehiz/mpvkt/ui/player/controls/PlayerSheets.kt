@@ -13,12 +13,10 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import live.mehiz.mpvkt.bangumi.BangumiManager
 import live.mehiz.mpvkt.danmaku.DanmakuManager
-import live.mehiz.mpvkt.database.entities.CustomButtonEntity
 import live.mehiz.mpvkt.preferences.AudioChannels
 import live.mehiz.mpvkt.preferences.ChapterSkipMode
 import live.mehiz.mpvkt.preferences.MobileShaderPreset
 import live.mehiz.mpvkt.ui.home.SmartTitleParser
-import live.mehiz.mpvkt.ui.player.Decoder
 import live.mehiz.mpvkt.ui.player.Panels
 import live.mehiz.mpvkt.ui.player.Sheets
 import live.mehiz.mpvkt.ui.player.TrackNode
@@ -27,9 +25,7 @@ import live.mehiz.mpvkt.ui.player.controls.components.sheets.BangumiSyncSheet
 import live.mehiz.mpvkt.ui.player.controls.components.sheets.ChapterSkipSheet
 import live.mehiz.mpvkt.ui.player.controls.components.sheets.ChaptersSheet
 import live.mehiz.mpvkt.ui.player.controls.components.sheets.DanmakuControlSheet
-import live.mehiz.mpvkt.ui.player.controls.components.sheets.DecodersSheet
 import live.mehiz.mpvkt.ui.player.controls.components.sheets.MoreSheet
-import live.mehiz.mpvkt.ui.player.controls.components.sheets.PlaybackSpeedSheet
 import live.mehiz.mpvkt.ui.player.controls.components.sheets.PlaylistSheet
 import live.mehiz.mpvkt.ui.player.controls.components.sheets.ShaderPresetSheet
 import live.mehiz.mpvkt.ui.player.controls.components.sheets.SubtitlesSheet
@@ -52,20 +48,6 @@ fun PlayerSheets(
   chapter: Segment?,
   chapters: ImmutableList<Segment>,
   onSeekToChapter: (Int) -> Unit,
-  // Decoders sheet
-  decoder: Decoder,
-  onUpdateDecoder: (Decoder) -> Unit,
-  // Speed sheet
-  speed: Float,
-  pitchCorrection: Boolean,
-  speedPresets: List<Float>,
-  onSpeedChange: (Float) -> Unit,
-  onPitchCorrectionChange: (Boolean) -> Unit,
-  onAddSpeedPreset: (Float) -> Unit,
-  onRemoveSpeedPreset: (Float) -> Unit,
-  onResetSpeedPresets: () -> Unit,
-  onMakeDefaultSpeed: (Float) -> Unit,
-  onResetDefaultSpeed: () -> Unit,
   // Shader preset sheet
   shaderPreset: MobileShaderPreset,
   shaderDeband: Boolean,
@@ -76,11 +58,14 @@ fun PlayerSheets(
   skipOp: Boolean,
   skipEd: Boolean,
   skipPreview: Boolean,
+  customOpNames: String,
+  customEdNames: String,
   detectedSkipChapters: List<DetectedSkipChapter>,
   onChapterSkipModeChange: (ChapterSkipMode) -> Unit,
   onSkipOpChange: (Boolean) -> Unit,
   onSkipEdChange: (Boolean) -> Unit,
   onSkipPreviewChange: (Boolean) -> Unit,
+  onSaveCustomSkipNames: (String, String) -> Unit,
   // Playlist sheet
   playlist: PlaylistUiState,
   onSelectPlaylistIndex: (Int) -> Unit,
@@ -97,9 +82,6 @@ fun PlayerSheets(
   onBackgroundPlaybackChange: (Boolean) -> Unit,
   onStatisticsPageChange: (Int) -> Unit,
   onAudioChannelsChange: (AudioChannels) -> Unit,
-  onCustomButtonClick: (CustomButtonEntity) -> Unit,
-  onCustomButtonLongClick: (CustomButtonEntity) -> Unit,
-  buttons: ImmutableList<CustomButtonEntity>,
 
   onOpenPanel: (Panels) -> Unit,
   onDismissRequest: () -> Unit,
@@ -228,11 +210,14 @@ fun PlayerSheets(
         skipOp = skipOp,
         skipEd = skipEd,
         skipPreview = skipPreview,
+        customOpNames = customOpNames,
+        customEdNames = customEdNames,
         detectedChapters = detectedSkipChapters,
         onModeChange = onChapterSkipModeChange,
         onSkipOpChange = onSkipOpChange,
         onSkipEdChange = onSkipEdChange,
         onSkipPreviewChange = onSkipPreviewChange,
+        onSaveCustomNames = onSaveCustomSkipNames,
         onDismissRequest = onDismissRequest,
       )
     }
@@ -288,14 +273,6 @@ fun PlayerSheets(
       )
     }
 
-    Sheets.Decoders -> {
-      DecodersSheet(
-        selectedDecoder = decoder,
-        onSelect = onUpdateDecoder,
-        onDismissRequest,
-      )
-    }
-
     Sheets.More -> {
       MoreSheet(
         backgroundPlayback = backgroundPlayback,
@@ -305,28 +282,9 @@ fun PlayerSheets(
         onStartTimer = onStartSleepTimer,
         onBackgroundPlaybackChange = onBackgroundPlaybackChange,
         onStatisticsPageChange = onStatisticsPageChange,
-        onCustomButtonClick = onCustomButtonClick,
-        onCustomButtonLongClick = onCustomButtonLongClick,
         onAudioChannelsChange = onAudioChannelsChange,
         onDismissRequest = onDismissRequest,
         onEnterFiltersPanel = { onOpenPanel(Panels.VideoFilters) },
-        customButtons = buttons,
-      )
-    }
-
-    Sheets.PlaybackSpeed -> {
-      PlaybackSpeedSheet(
-        speed,
-        pitchCorrection = pitchCorrection,
-        onPitchCorrectionChange = onPitchCorrectionChange,
-        onSpeedChange = onSpeedChange,
-        speedPresets = speedPresets,
-        onAddSpeedPreset = onAddSpeedPreset,
-        onRemoveSpeedPreset = onRemoveSpeedPreset,
-        onResetPresets = onResetSpeedPresets,
-        onMakeDefault = onMakeDefaultSpeed,
-        onResetDefault = onResetDefaultSpeed,
-        onDismissRequest = onDismissRequest,
       )
     }
   }

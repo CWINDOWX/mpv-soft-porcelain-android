@@ -7,7 +7,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -88,7 +87,7 @@ object AppearancePreferencesScreen : Screen {
         .onSuccess { imported ->
           preferences.customFontPath.set(imported.path)
           preferences.customFontName.set(imported.displayName)
-          Toast.makeText(context, "已切换界面字体：${imported.displayName}", Toast.LENGTH_SHORT).show()
+          Toast.makeText(context, "已切换：${imported.displayName}", Toast.LENGTH_SHORT).show()
         }
         .onFailure { err ->
           Toast.makeText(context, err.message ?: "字体加载失败", Toast.LENGTH_SHORT).show()
@@ -104,7 +103,7 @@ object AppearancePreferencesScreen : Screen {
           porcelainPrefs.danmakuCustomFontPath.set(imported.path)
           porcelainPrefs.danmakuCustomFontName.set(imported.displayName)
           porcelainPrefs.danmakuFontChoice.set(DanmakuFontOption.Custom.id)
-          Toast.makeText(context, "已切换弹幕字体：${imported.displayName}", Toast.LENGTH_SHORT).show()
+          Toast.makeText(context, "已切换：${imported.displayName}", Toast.LENGTH_SHORT).show()
         }
         .onFailure { err ->
           Toast.makeText(context, err.message ?: "字体加载失败", Toast.LENGTH_SHORT).show()
@@ -133,7 +132,6 @@ object AppearancePreferencesScreen : Screen {
           PreferenceCategory(
             title = { Text(text = "主题配色") },
           )
-          val isSystemDark = isSystemInDarkTheme()
           val isMaterialYouActive = materialYou && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
           ThemePaletteGrid(
             selected = appTheme,
@@ -144,26 +142,6 @@ object AppearancePreferencesScreen : Screen {
               preferences.darkMode.set(if (picked.isDark) DarkMode.Dark else DarkMode.Light)
             },
           )
-          if (isMaterialYouActive) {
-            Text(
-              text = "当前已开启 Material You 动态取色，点击任意内置配色可立即切换",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            )
-          } else if (darkMode == DarkMode.System && appTheme.isDark != isSystemDark) {
-            val hint = if (isSystemDark) {
-              "当前跟随系统深色模式，已自动以「${appTheme.displayName}」暗色变体显示"
-            } else {
-              "当前跟随系统浅色模式，暂以「柔雾瓷白」显示，夜间将自动切换为「${appTheme.displayName}」"
-            }
-            Text(
-              text = hint,
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            )
-          }
 
           PreferenceCategory(
             title = { Text(text = stringResource(id = R.string.pref_appearance_category_theme)) },
@@ -186,16 +164,10 @@ object AppearancePreferencesScreen : Screen {
             value = materialYou,
             onValueChange = { preferences.materialYou.set(it) },
             title = { Text(text = stringResource(id = R.string.pref_appearance_material_you_title)) },
-            summary = {
-              Text(
-                text = stringResource(
-                  if (isMaterialYouAvailable) {
-                    R.string.pref_appearance_material_you_summary
-                  } else {
-                    R.string.pref_appearance_material_you_summary_disabled
-                  },
-                ),
-              )
+            summary = if (!isMaterialYouAvailable) {
+              { Text(text = stringResource(R.string.pref_appearance_material_you_summary_disabled)) }
+            } else {
+              null
             },
             enabled = isMaterialYouAvailable,
           )
@@ -208,9 +180,9 @@ object AppearancePreferencesScreen : Screen {
             summary = {
               Text(
                 text = if (uiFontPath.isNotBlank()) {
-                  "当前：${uiFontName.ifBlank { "自定义字体" }}（点击更换 TTF / OTF）"
+                  uiFontName.ifBlank { "自定义字体" }
                 } else {
-                  "当前：系统默认（点击导入本地 TTF / OTF 字体）"
+                  "系统默认"
                 },
               )
             },
@@ -219,23 +191,22 @@ object AppearancePreferencesScreen : Screen {
           if (uiFontPath.isNotBlank()) {
             Preference(
               title = { Text(text = "恢复默认界面字体") },
-              summary = { Text(text = "清除已导入的界面字体，改回系统默认") },
               onClick = {
                 CustomFontManager.clearFont(context, CustomFontSlot.Ui)
                 preferences.customFontPath.set("")
                 preferences.customFontName.set("")
-                Toast.makeText(context, "已恢复系统默认界面字体", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "已恢复默认", Toast.LENGTH_SHORT).show()
               },
             )
           }
           Preference(
-            title = { Text(text = "弹幕自定义字体") },
+            title = { Text(text = "弹幕字体") },
             summary = {
               Text(
                 text = if (dmFontPath.isNotBlank()) {
-                  "已导入：${dmFontName.ifBlank { "自定义字体" }}（点击更换，亦可在弹幕样式面板切换）"
+                  dmFontName.ifBlank { "自定义字体" }
                 } else {
-                  "未导入（默认使用系统字体，点击可独立导入本地 TTF / OTF）"
+                  "系统默认"
                 },
               )
             },
@@ -243,8 +214,7 @@ object AppearancePreferencesScreen : Screen {
           )
           if (dmFontPath.isNotBlank()) {
             Preference(
-              title = { Text(text = "清除弹幕自定义字体") },
-              summary = { Text(text = "移除已导入的弹幕字体并改回系统默认") },
+              title = { Text(text = "恢复默认弹幕字体") },
               onClick = {
                 CustomFontManager.clearFont(context, CustomFontSlot.Danmaku)
                 porcelainPrefs.danmakuCustomFontPath.set("")
@@ -252,7 +222,7 @@ object AppearancePreferencesScreen : Screen {
                 if (porcelainPrefs.danmakuFontChoice.get() == DanmakuFontOption.Custom.id) {
                   porcelainPrefs.danmakuFontChoice.set(DanmakuFontOption.System.id)
                 }
-                Toast.makeText(context, "已恢复系统默认弹幕字体", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "已恢复默认", Toast.LENGTH_SHORT).show()
               },
             )
           }
@@ -369,13 +339,6 @@ private fun ThemePaletteCard(
         style = MaterialTheme.typography.titleSmall,
         fontWeight = FontWeight.SemiBold,
         color = theme.previewInk,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-      Text(
-        text = theme.subtitle,
-        style = MaterialTheme.typography.labelSmall,
-        color = theme.previewInk.copy(alpha = 0.68f),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )

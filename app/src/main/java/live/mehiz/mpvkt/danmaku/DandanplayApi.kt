@@ -50,7 +50,7 @@ class DandanplayApi(
   suspend fun testConnection(serverOverride: String? = null): Result<DanmakuServerTestResult> {
     val target = if (serverOverride != null) {
       PorcelainPreferences.normalizeDanmakuServerUrl(serverOverride)
-        ?: return Result.failure(IllegalArgumentException("地址格式无效，请输入正确的 http(s):// 地址"))
+        ?: return Result.failure(IllegalArgumentException("地址格式无效"))
     } else {
       baseUrl
     }
@@ -65,16 +65,16 @@ class DandanplayApi(
     val elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
     if (!resp.isSuccessful) {
       val msg = when (resp.code) {
-        401, 403 -> "鉴权失败 (HTTP ${resp.code})，请检查 Token 路径或签名"
-        in 400..599 -> "接口返回 HTTP ${resp.code}（请确认兼容弹弹play v2）"
+        401, 403 -> "鉴权失败 HTTP ${resp.code}"
+        in 400..599 -> "HTTP ${resp.code}"
         else -> resp.error ?: "连接失败"
       }
       return Result.failure(IllegalStateException(msg))
     }
     val root = runCatching { json.parseToJsonElement(resp.body).jsonObject }.getOrNull()
-      ?: return Result.failure(IllegalStateException("响应不是有效 JSON，不兼容弹弹play v2"))
+      ?: return Result.failure(IllegalStateException("响应格式无效"))
     val animes = root["animes"] as? JsonArray
-      ?: return Result.failure(IllegalStateException("响应缺少 animes 字段，不兼容弹弹play v2"))
+      ?: return Result.failure(IllegalStateException("接口不兼容"))
     return Result.success(
       DanmakuServerTestResult(
         serverUrl = target,
@@ -128,7 +128,7 @@ class DandanplayApi(
       retries = 1,
     )
     if (!resp.isSuccessful) {
-      return Result.failure(IllegalStateException(resp.error ?: "匹配请求失败 (HTTP ${resp.code})"))
+      return Result.failure(IllegalStateException(resp.error ?: "匹配失败 HTTP ${resp.code}"))
     }
     val root = runCatching { json.parseToJsonElement(resp.body).jsonObject }.getOrNull()
       ?: return Result.success(null)
@@ -153,7 +153,7 @@ class DandanplayApi(
       retries = 1,
     )
     if (!resp.isSuccessful) {
-      return Result.failure(IllegalStateException(resp.error ?: "搜索失败 (HTTP ${resp.code})"))
+      return Result.failure(IllegalStateException(resp.error ?: "搜索失败 HTTP ${resp.code}"))
     }
     val root = runCatching { json.parseToJsonElement(resp.body).jsonObject }.getOrNull()
       ?: return Result.success(emptyList())
@@ -187,7 +187,7 @@ class DandanplayApi(
       retries = 1,
     )
     if (!resp.isSuccessful) {
-      return Result.failure(IllegalStateException(resp.error ?: "获取剧集失败 (HTTP ${resp.code})"))
+      return Result.failure(IllegalStateException(resp.error ?: "获取剧集失败 HTTP ${resp.code}"))
     }
     val root = runCatching { json.parseToJsonElement(resp.body).jsonObject }.getOrNull()
       ?: return Result.success(emptyList())
@@ -213,7 +213,7 @@ class DandanplayApi(
       retries = 1,
     )
     if (!resp.isSuccessful) {
-      return Result.failure(IllegalStateException(resp.error ?: "拉取弹幕失败 (HTTP ${resp.code})"))
+      return Result.failure(IllegalStateException(resp.error ?: "拉取失败 HTTP ${resp.code}"))
     }
     return withContext(Dispatchers.Default) {
       DanmakuXmlParser.parseDandanplayCommentsResult(resp.body, json)

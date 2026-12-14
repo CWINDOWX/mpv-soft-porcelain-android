@@ -169,12 +169,10 @@ dependencies {
   implementation(libs.androidx.appcompat)
   implementation(libs.androidx.compose.constraintlayout)
   implementation(libs.androidx.material3.icons.extended)
-  implementation(libs.androidx.compose.animation.graphics)
   implementation(libs.material)
   implementation(libs.androidx.preferences.ktx)
   implementation(libs.androidx.documentfile)
   implementation(libs.mediasession)
-  implementation(libs.saveable)
 
   implementation(libs.mpv.lib)
 
@@ -182,13 +180,11 @@ dependencies {
   implementation(libs.seeker)
   implementation(libs.compose.prefs)
   implementation(libs.bundles.about.libs)
-  implementation(libs.simple.icons)
 
   implementation(libs.room.runtime)
   ksp(libs.room.compiler)
   implementation(libs.room.ktx)
 
-  implementation(libs.detekt.gradle.plugin)
   detektPlugins(libs.detekt.rules.compose)
   detektPlugins(libs.detekt.formatter)
 

@@ -56,10 +56,10 @@ object DanmakuXmlParser {
 
   fun parseDandanplayCommentsResult(jsonStr: String, json: Json): Result<List<DanmakuItem>> {
     val root = runCatching { json.parseToJsonElement(jsonStr).jsonObject }.getOrElse {
-      return Result.failure(IllegalStateException("弹幕数据解析失败（响应不完整或格式异常）"))
+      return Result.failure(IllegalStateException("弹幕解析失败"))
     }
     val comments = root["comments"] as? JsonArray
-      ?: return Result.failure(IllegalStateException("弹幕数据格式异常（缺少弹幕列表）"))
+      ?: return Result.failure(IllegalStateException("弹幕格式异常"))
     val result = ArrayList<DanmakuItem>(comments.size)
     for (el in comments) {
       val obj = el as? JsonObject ?: continue

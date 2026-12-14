@@ -26,18 +26,18 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -52,7 +52,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -61,7 +60,12 @@ import live.mehiz.mpvkt.bangumi.BangumiMatchState
 import live.mehiz.mpvkt.bangumi.BangumiSubject
 import live.mehiz.mpvkt.bangumi.BangumiUser
 import live.mehiz.mpvkt.preferences.BangumiSyncMode
+import live.mehiz.mpvkt.preferences.PorcelainPreferences
 import live.mehiz.mpvkt.presentation.components.PlayerSheet
+import live.mehiz.mpvkt.ui.components.BangumiApiConfigSection
+import live.mehiz.mpvkt.ui.components.BangumiLoginSection
+import live.mehiz.mpvkt.ui.components.BangumiSyncModeSelector
+import live.mehiz.mpvkt.ui.components.PorcelainStatusBanner
 
 @Composable
 fun BangumiSyncSheet(
@@ -93,6 +97,7 @@ fun BangumiSyncSheet(
   var tokenInput by remember { mutableStateOf("") }
   var searchQuery by remember(initialKeyword) { mutableStateOf(initialKeyword) }
   var apiInput by remember(apiServer) { mutableStateOf(apiServer) }
+  var apiExpanded by remember { mutableStateOf(false) }
 
   PlayerSheet(onDismissRequest = onDismissRequest, modifier = modifier) {
     Column(
@@ -103,7 +108,7 @@ fun BangumiSyncSheet(
         .padding(horizontal = 18.dp, vertical = 14.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      // Title & Login Status Header
+      // Header
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -154,173 +159,10 @@ fun BangumiSyncSheet(
         }
       }
 
-      // Inline feedback banners
-      if (!inlineStatus.isNullOrBlank()) {
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(cs.primaryContainer)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-          Text(
-            text = inlineStatus,
-            style = MaterialTheme.typography.bodySmall,
-            color = cs.onPrimaryContainer,
-            fontWeight = FontWeight.Medium,
-          )
-        }
-      }
-      if (!inlineError.isNullOrBlank()) {
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(cs.errorContainer)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-          Text(
-            text = inlineError,
-            style = MaterialTheme.typography.bodySmall,
-            color = cs.onErrorContainer,
-            fontWeight = FontWeight.Medium,
-          )
-        }
-      }
+      PorcelainStatusBanner(message = inlineStatus, isError = false)
+      PorcelainStatusBanner(message = inlineError, isError = true)
 
-      // Custom API / Mirror endpoint input
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .clip(RoundedCornerShape(12.dp))
-          .background(cs.surfaceBright)
-          .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-          Text(
-            text = "API / 镜像地址",
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = cs.onSurface,
-          )
-          Box(
-            modifier = Modifier
-              .clip(RoundedCornerShape(8.dp))
-              .background(cs.surfaceContainer)
-              .clickable(enabled = !busy) {
-                if (apiInput.isNotBlank() && apiInput.trim() != apiServer) {
-                  onSaveApiServer(apiInput)
-                }
-                onTestConnection()
-              }
-              .padding(horizontal = 10.dp, vertical = 5.dp),
-          ) {
-            Text(
-              text = "测试连通",
-              style = MaterialTheme.typography.labelSmall,
-              fontWeight = FontWeight.SemiBold,
-              color = cs.primary,
-            )
-          }
-        }
-
-        OutlinedTextField(
-          value = apiInput,
-          onValueChange = { apiInput = it },
-          placeholder = { Text("https://api.bgm.tv（可填写镜像地址）") },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth(),
-          shape = RoundedCornerShape(10.dp),
-        )
-
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          Button(
-            onClick = { onSaveApiServer(apiInput) },
-            enabled = apiInput.isNotBlank(),
-            modifier = Modifier.weight(1f),
-            shape = RoundedCornerShape(10.dp),
-          ) {
-            Text("保存地址")
-          }
-          OutlinedButton(
-            onClick = onResetApiServer,
-            shape = RoundedCornerShape(10.dp),
-          ) {
-            Text("恢复官方")
-          }
-        }
-      }
-
-      // Login section when logged out
-      if (user == null) {
-        Column(
-          modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(cs.surfaceBright)
-            .padding(12.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          Text(
-            text = "粘贴 Access Token 登录",
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = cs.onSurface,
-          )
-          OutlinedTextField(
-            value = tokenInput,
-            onValueChange = { tokenInput = it },
-            placeholder = { Text("生成个人令牌并粘贴到此处") },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp),
-          )
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            Button(
-              onClick = { onLoginToken(tokenInput) },
-              enabled = !busy && tokenInput.isNotBlank(),
-              modifier = Modifier.weight(1f),
-              shape = RoundedCornerShape(10.dp),
-            ) {
-              if (busy) {
-                CircularProgressIndicator(
-                  modifier = Modifier.size(16.dp),
-                  strokeWidth = 2.dp,
-                  color = cs.onPrimary,
-                )
-              } else {
-                Text("验证并登录", fontWeight = FontWeight.SemiBold)
-              }
-            }
-            OutlinedButton(
-              onClick = {
-                runCatching {
-                  context.startActivity(Intent(Intent.ACTION_VIEW, BangumiApi.ACCESS_TOKEN_URL.toUri()))
-                }
-              },
-              shape = RoundedCornerShape(10.dp),
-            ) {
-              Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
-              Spacer(modifier = Modifier.width(4.dp))
-              Text("获取 Token")
-            }
-          }
-        }
-      }
-
-      // Current matched anime card & Mark Watched button
+      // Current matched anime & primary mark-watched action
       Column(
         modifier = Modifier
           .fillMaxWidth()
@@ -336,7 +178,7 @@ fun BangumiSyncSheet(
         ) {
           Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = match?.subjectName ?: "尚未识别当前番剧",
+              text = match?.subjectName ?: "未识别番剧",
               style = MaterialTheme.typography.bodyLarge,
               fontWeight = FontWeight.Bold,
               color = cs.onSurface,
@@ -346,13 +188,15 @@ fun BangumiSyncSheet(
             val epDesc = match?.let {
               listOf(it.episodeLabel, it.episodeTitle).filter { s -> s.isNotBlank() }.joinToString(" · ")
             }.orEmpty()
-            Text(
-              text = epDesc.ifBlank { "可在下方搜索番名并绑定当前文件夹" },
-              style = MaterialTheme.typography.bodySmall,
-              color = cs.onSurfaceVariant,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
+            if (epDesc.isNotBlank()) {
+              Text(
+                text = epDesc,
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
           }
           if (match != null) {
             Box(
@@ -362,7 +206,7 @@ fun BangumiSyncSheet(
                 .padding(horizontal = 8.dp, vertical = 3.dp),
             ) {
               Text(
-                text = if (match.fromFolderBinding) "已绑定目录" else "自动识别",
+                text = if (match.fromFolderBinding) "已绑定" else "自动识别",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = cs.onPrimaryContainer,
@@ -392,7 +236,7 @@ fun BangumiSyncSheet(
               )
               Spacer(modifier = Modifier.width(6.dp))
               Text(
-                text = if (markedWatched) "已同步 ${match.episodeLabel} 为看过" else "标记 ${match.episodeLabel} 为已看",
+                text = if (markedWatched) "已同步 ${match.episodeLabel}" else "标记 ${match.episodeLabel} 已看",
                 fontWeight = FontWeight.Bold,
               )
             }
@@ -400,29 +244,94 @@ fun BangumiSyncSheet(
         }
       }
 
-      // Sync mode 3-way selector
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      // Sync mode selector
+      BangumiSyncModeSelector(
+        selected = syncMode,
+        onSelect = onSyncModeChange,
+        inactiveContainerColor = cs.surfaceBright,
+      )
+
+      // Login section when logged out
+      if (user == null) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(cs.surfaceBright)
+            .padding(12.dp),
+        ) {
+          BangumiLoginSection(
+            tokenInput = tokenInput,
+            onTokenInputChange = { tokenInput = it },
+            busy = busy,
+            onLogin = { onLoginToken(tokenInput) },
+            onOpenTokenUrl = {
+              runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, BangumiApi.ACCESS_TOKEN_URL.toUri()))
+              }
+            },
+          )
+        }
+      }
+
+      // Collapsible API address bar (matches DanmakuControlSheet)
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(11.dp))
+          .background(cs.surfaceBright)
+          .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        BangumiSyncMode.entries.forEach { mode ->
-          val active = mode == syncMode
-          Box(
-            modifier = Modifier
-              .weight(1f)
-              .clip(RoundedCornerShape(10.dp))
-              .background(if (active) cs.primary else cs.surfaceBright)
-              .clickable { onSyncModeChange(mode) }
-              .padding(vertical = 9.dp),
-            contentAlignment = Alignment.Center,
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable { apiExpanded = !apiExpanded },
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = "API 地址",
+            style = MaterialTheme.typography.labelMedium,
+            color = cs.onSurfaceVariant,
+            fontWeight = FontWeight.Medium,
+          )
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
           ) {
             Text(
-              text = mode.title,
+              text = PorcelainPreferences.danmakuServerShortLabel(apiServer, compact = true),
               style = MaterialTheme.typography.labelMedium,
-              fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-              color = if (active) cs.onPrimary else cs.onSurface,
+              fontWeight = FontWeight.SemiBold,
+              color = cs.primary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Icon(
+              imageVector = if (apiExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+              contentDescription = null,
+              tint = cs.onSurfaceVariant,
+              modifier = Modifier.size(18.dp),
             )
           }
+        }
+
+        if (apiExpanded) {
+          BangumiApiConfigSection(
+            apiInput = apiInput,
+            onApiInputChange = { apiInput = it },
+            busy = busy,
+            showLabel = false,
+            onSave = { onSaveApiServer(apiInput) },
+            onReset = onResetApiServer,
+            onTest = {
+              if (apiInput.isNotBlank() && apiInput.trim() != apiServer) {
+                onSaveApiServer(apiInput)
+              }
+              onTestConnection()
+            },
+          )
         }
       }
 
@@ -430,7 +339,7 @@ fun BangumiSyncSheet(
 
       // Search & Bind Folder section
       Text(
-        text = "搜索并绑定当前目录番剧",
+        text = "绑定番剧",
         style = MaterialTheme.typography.labelLarge,
         fontWeight = FontWeight.SemiBold,
         color = cs.onSurface,
@@ -443,7 +352,7 @@ fun BangumiSyncSheet(
         OutlinedTextField(
           value = searchQuery,
           onValueChange = { searchQuery = it },
-          placeholder = { Text("输入中文或日文番名") },
+          placeholder = { Text("搜索番名") },
           singleLine = true,
           keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
           keyboardActions = KeyboardActions(onSearch = { onSearchSubjects(searchQuery) }),
@@ -560,7 +469,7 @@ fun BangumiEndPromptOverlay(
               modifier = Modifier.size(16.dp),
             )
             Text(
-              text = "同步 ${m.episodeLabel} 已看",
+              text = "标记 ${m.episodeLabel} 已看",
               style = MaterialTheme.typography.labelLarge,
               fontWeight = FontWeight.Bold,
               color = cs.onPrimary,

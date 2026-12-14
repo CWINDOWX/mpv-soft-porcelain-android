@@ -1,27 +1,19 @@
 package live.mehiz.mpvkt.ui.player
 
-import android.util.Log
 import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import live.mehiz.mpvkt.App
-import live.mehiz.mpvkt.database.entities.CustomButtonEntity
-import live.mehiz.mpvkt.domain.custombuttons.repository.CustomButtonRepository
 import live.mehiz.mpvkt.preferences.GesturePreferences
 import live.mehiz.mpvkt.preferences.PlayerPreferences
-import live.mehiz.mpvkt.ui.custombuttons.CustomButtonsUiState
-import live.mehiz.mpvkt.ui.custombuttons.getButtons
 import live.mehiz.mpvkt.ui.player.manager.LuaManager
 import live.mehiz.mpvkt.ui.player.manager.PlayerManager
 
@@ -32,7 +24,6 @@ class PlayerViewModelFactory(private val playerManager: PlayerManager, private v
     @Suppress("UNCHECKED_CAST")
     return PlayerViewModel(
       playerManager = playerManager,
-      customButtonRepository = App.graph.customButtonRepository,
       playerPreferences = App.graph.playerPreferences,
       gesturePreferences = App.graph.gesturePreferences,
       initialBrightness = initialBrightness,
@@ -44,7 +35,6 @@ class PlayerViewModelFactory(private val playerManager: PlayerManager, private v
 @Stable // none of the values in the viewmodel change randomly, ig
 class PlayerViewModel(
   val playerManager: PlayerManager,
-  private val customButtonRepository: CustomButtonRepository,
   private val playerPreferences: PlayerPreferences,
   private val gesturePreferences: GesturePreferences,
   initialBrightness: Float,
@@ -53,15 +43,6 @@ class PlayerViewModel(
 
   private val eventChannel = Channel<Event>(Channel.BUFFERED)
   val eventFlow = eventChannel.receiveAsFlow()
-
-  private val _customButtons = MutableStateFlow<CustomButtonsUiState>(CustomButtonsUiState.Loading)
-  val customButtons = _customButtons.asStateFlow()
-
-  private val _primaryButton = MutableStateFlow<CustomButtonEntity?>(null)
-  val primaryButton = _primaryButton.asStateFlow()
-
-  private val _primaryButtonTitle = MutableStateFlow("")
-  val primaryButtonTitle = _primaryButtonTitle.asStateFlow()
 
   init {
     playerManager.lua.events
@@ -72,30 +53,6 @@ class PlayerViewModel(
         }
       }
       .launchIn(viewModelScope)
-
-    viewModelScope.launch(Dispatchers.IO) {
-      try {
-        val buttons = customButtonRepository.getCustomButtons().first()
-        primaryCustomButton(buttons)?.let {
-          _primaryButton.update { _ -> it }
-          // If the button text is not empty, it has been set buy a lua script in which
-          // case we don't want to override it
-          if (_primaryButtonTitle.value.isEmpty()) setPrimaryCustomButtonTitle(it)
-          eventChannel.send(Event.SetupCustomButtons(buttons))
-        }
-        _customButtons.update { _ -> CustomButtonsUiState.Success(buttons) }
-      } catch (e: Exception) {
-        Log.e(TAG, e.message ?: "Unable to fetch buttons")
-        _customButtons.update { _ -> CustomButtonsUiState.Error(e.message ?: "Unable to fetch buttons") }
-      }
-    }
-  }
-
-  private fun primaryCustomButton(buttons: List<CustomButtonEntity>) =
-    buttons.firstOrNull { it.id == playerPreferences.primaryCustomButtonId.get() }
-
-  fun setPrimaryCustomButtonTitle(button: CustomButtonEntity) {
-    _primaryButtonTitle.update { _ -> button.title }
   }
 
   private val _controlsShown = MutableStateFlow(true)
@@ -274,27 +231,6 @@ class PlayerViewModel(
         "video_filters" -> panelShown.update { Panels.VideoFilters }
       }
 
-      "set_button_title" -> _primaryButtonTitle.update { _ -> data }
-
-      "reset_button_title" -> primaryCustomButton(customButtons.value.getButtons())?.let(::setPrimaryCustomButtonTitle)
-
-      "toggle_button" -> {
-        fun showButton() {
-          if (_primaryButton.value == null) {
-            _primaryButton.update {
-              primaryCustomButton(
-                customButtons.value.getButtons(),
-              )
-            }
-          }
-        }
-        when (data) {
-          "show" -> showButton()
-          "toggle" if _primaryButton.value != null -> showButton()
-          else -> _primaryButton.update { null }
-        }
-      }
-
       "software_keyboard" -> when (data) {
         "show" -> eventChannel.trySend(Event.SoftwareKeyboard(KeyboardAction.Show))
         "hide" -> eventChannel.trySend(Event.SoftwareKeyboard(KeyboardAction.Hide))
@@ -310,7 +246,6 @@ class PlayerViewModel(
     data class SetControls(val visible: Boolean) : Event
     data class ApplyVideoAspect(val aspect: VideoAspect) : Event
     data class ChangeBrightness(val brightness: Float) : Event
-    data class SetupCustomButtons(val buttons: List<CustomButtonEntity>) : Event
     data class SoftwareKeyboard(val action: KeyboardAction) : Event
   }
 }

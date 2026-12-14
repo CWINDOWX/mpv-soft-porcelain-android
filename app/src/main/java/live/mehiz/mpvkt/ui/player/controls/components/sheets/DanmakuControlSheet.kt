@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,13 +21,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
@@ -59,6 +55,8 @@ import live.mehiz.mpvkt.danmaku.DanmakuSearchEpisode
 import live.mehiz.mpvkt.danmaku.DanmakuSourceInfo
 import live.mehiz.mpvkt.preferences.PorcelainPreferences
 import live.mehiz.mpvkt.presentation.components.PlayerSheet
+import live.mehiz.mpvkt.ui.components.DanmakuServerList
+import live.mehiz.mpvkt.ui.components.PorcelainStatusBanner
 import java.util.Locale
 
 @Composable
@@ -122,10 +120,10 @@ fun DanmakuControlSheet(
             color = cs.onSurface,
           )
           val subtitle = when {
-            loading -> "正在加载弹幕…"
-            sourceInfo != null -> "${sourceInfo.animeTitle} · ${sourceInfo.episodeTitle} (${sourceInfo.totalCount} 条)"
+            loading -> "加载中…"
+            sourceInfo != null -> "${sourceInfo.animeTitle} · ${sourceInfo.episodeTitle} · ${sourceInfo.totalCount} 条"
             !statusMessage.isNullOrBlank() -> statusMessage
-            else -> "未加载弹幕，可在下方搜索或导入 XML"
+            else -> "未加载弹幕"
           }
           Text(
             text = subtitle,
@@ -139,7 +137,7 @@ fun DanmakuControlSheet(
         Switch(checked = enabled, onCheckedChange = onToggleEnabled)
       }
 
-      // Quick actions: Style studio panel + Local XML import
+      // Quick actions: Style panel + Local XML import
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -162,7 +160,7 @@ fun DanmakuControlSheet(
           )
           Spacer(modifier = Modifier.width(6.dp))
           Text(
-            text = "样式与过滤调节",
+            text = "样式调节",
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
             color = cs.onPrimary,
@@ -230,7 +228,7 @@ fun DanmakuControlSheet(
         }
       }
 
-      // API source switcher bar (expandable)
+      // API source switcher bar (collapsed by default)
       Column(
         modifier = Modifier
           .fillMaxWidth()
@@ -266,7 +264,7 @@ fun DanmakuControlSheet(
             )
             Icon(
               imageVector = if (apiPanelExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-              contentDescription = if (apiPanelExpanded) "收起" else "切换 API 源",
+              contentDescription = null,
               tint = cs.onSurfaceVariant,
               modifier = Modifier.size(18.dp),
             )
@@ -274,80 +272,16 @@ fun DanmakuControlSheet(
         }
 
         if (apiPanelExpanded) {
-          if (!serverTestMessage.isNullOrBlank()) {
-            Box(
-              modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (serverTestIsError) cs.errorContainer else cs.primaryContainer)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            ) {
-              Text(
-                text = serverTestMessage,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (serverTestIsError) cs.onErrorContainer else cs.onPrimaryContainer,
-              )
-            }
-          }
+          PorcelainStatusBanner(message = serverTestMessage, isError = serverTestIsError)
 
-          val allSources = remember(savedApiServers) {
-            listOf(PorcelainPreferences.DEFAULT_DANMAKU_API) + savedApiServers
-          }
-          Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            allSources.forEach { srv ->
-              val isDefault = PorcelainPreferences.isSameDanmakuServer(srv, PorcelainPreferences.DEFAULT_DANMAKU_API)
-              val active = PorcelainPreferences.isSameDanmakuServer(apiServer, srv)
-              Row(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .clip(RoundedCornerShape(9.dp))
-                  .background(if (active) cs.primaryContainer else cs.surfaceContainer)
-                  .clickable { onSwitchApiServer(srv) }
-                  .padding(horizontal = 10.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-              ) {
-                Icon(
-                  imageVector = if (active) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
-                  contentDescription = null,
-                  tint = if (active) cs.primary else cs.onSurfaceVariant,
-                  modifier = Modifier.size(16.dp),
-                )
-                Text(
-                  text = PorcelainPreferences.danmakuServerShortLabel(srv),
-                  style = MaterialTheme.typography.bodySmall,
-                  fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                  color = if (active) cs.onPrimaryContainer else cs.onSurface,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                  modifier = Modifier.weight(1f),
-                )
-                Text(
-                  text = when {
-                    active && isDefault -> "默认"
-                    isDefault -> "默认"
-                    active -> "当前"
-                    else -> ""
-                  },
-                  style = MaterialTheme.typography.labelSmall,
-                  color = if (active) cs.primary else cs.onSurfaceVariant,
-                )
-                if (!isDefault) {
-                  IconButton(
-                    onClick = { onRemoveSavedApiServer(srv) },
-                    modifier = Modifier.size(24.dp),
-                  ) {
-                    Icon(
-                      imageVector = Icons.Filled.DeleteOutline,
-                      contentDescription = "删除此源",
-                      tint = cs.onSurfaceVariant,
-                      modifier = Modifier.size(16.dp),
-                    )
-                  }
-                }
-              }
-            }
-          }
+          DanmakuServerList(
+            activeServer = apiServer,
+            savedServers = savedApiServers,
+            inactiveContainerColor = cs.surfaceContainer,
+            compact = true,
+            onSelect = onSwitchApiServer,
+            onRemove = onRemoveSavedApiServer,
+          )
 
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -357,7 +291,7 @@ fun DanmakuControlSheet(
             OutlinedTextField(
               value = customServerInput,
               onValueChange = { customServerInput = it },
-              placeholder = { Text("输入自定义 API 地址（如 danmu_api）", style = MaterialTheme.typography.bodySmall) },
+              placeholder = { Text("输入 API 地址", style = MaterialTheme.typography.bodySmall) },
               singleLine = true,
               modifier = Modifier.weight(1f),
               shape = RoundedCornerShape(9.dp),
@@ -387,7 +321,7 @@ fun DanmakuControlSheet(
               modifier = Modifier.weight(1f),
               shape = RoundedCornerShape(9.dp),
             ) {
-              Text(if (serverTesting) "测试中…" else "测试连通")
+              Text(if (serverTesting) "测试中…" else "测试")
             }
             OutlinedButton(
               onClick = onReloadCurrentApi,
@@ -396,7 +330,7 @@ fun DanmakuControlSheet(
             ) {
               Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(4.dp))
-              Text("重拉本集")
+              Text("重载")
             }
           }
         }
@@ -484,7 +418,7 @@ fun DanmakuControlSheet(
           OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text("输入番名搜索弹幕库") },
+            placeholder = { Text("搜索番名") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSearch(query) }),
@@ -545,7 +479,7 @@ fun DanmakuControlSheet(
                   )
                   val meta = listOfNotNull(
                     anime.typeDescription.takeIf { it.isNotBlank() },
-                    if (anime.episodeCount > 0) "共 ${anime.episodeCount} 话" else null,
+                    if (anime.episodeCount > 0) "${anime.episodeCount} 话" else null,
                   ).joinToString(" · ")
                   if (meta.isNotBlank()) {
                     Text(

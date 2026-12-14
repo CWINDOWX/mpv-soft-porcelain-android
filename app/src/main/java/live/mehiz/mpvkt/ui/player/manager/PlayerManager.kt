@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import live.mehiz.mpvkt.bangumi.BangumiManager
 import live.mehiz.mpvkt.danmaku.DanmakuManager
-import live.mehiz.mpvkt.database.entities.CustomButtonEntity
 import live.mehiz.mpvkt.di.AppGraph
 
 data class PlaylistUiState(
@@ -86,9 +85,5 @@ class PlayerManager(private val mpv: MPV, context: Context, graph: AppGraph, sco
 
   fun keypress(keyCode: String) {
     mpv.command("keypress", keyCode)
-  }
-
-  fun runCustomButton(button: CustomButtonEntity, longPress: Boolean = false) {
-    mpv.command("script-message", "call_button_${button.id}" + if (longPress) "_long" else "")
   }
 }

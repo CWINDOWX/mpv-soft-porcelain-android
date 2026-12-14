@@ -19,11 +19,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -111,23 +116,17 @@ fun ShaderPresetSheet(
             .clip(RoundedCornerShape(12.dp))
             .background(if (isSelected) cs.primary else cs.surfaceBright)
             .clickable { onSelectPreset(preset) }
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = preset.title,
-              style = MaterialTheme.typography.bodyLarge,
-              fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-              color = if (isSelected) cs.onPrimary else cs.onSurface,
-            )
-            Text(
-              text = preset.subtitle,
-              style = MaterialTheme.typography.bodySmall,
-              color = if (isSelected) cs.onPrimary.copy(alpha = 0.85f) else cs.onSurfaceVariant,
-            )
-          }
+          Text(
+            text = preset.title,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+            color = if (isSelected) cs.onPrimary else cs.onSurface,
+            modifier = Modifier.weight(1f),
+          )
           Icon(
             imageVector = if (isSelected) Icons.Filled.CheckCircle else Icons.Outlined.Circle,
             contentDescription = null,
@@ -152,19 +151,13 @@ fun ShaderPresetSheet(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = "去色带 (Deband)",
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
-            color = cs.onSurface,
-          )
-          Text(
-            text = "平滑暗部与渐变色阶断层",
-            style = MaterialTheme.typography.bodySmall,
-            color = cs.onSurfaceVariant,
-          )
-        }
+        Text(
+          text = "去色带",
+          style = MaterialTheme.typography.bodyLarge,
+          fontWeight = FontWeight.Medium,
+          color = cs.onSurface,
+          modifier = Modifier.weight(1f),
+        )
         Switch(
           checked = debandEnabled,
           onCheckedChange = onDebandChange,
@@ -180,15 +173,22 @@ fun ChapterSkipSheet(
   skipOp: Boolean,
   skipEd: Boolean,
   skipPreview: Boolean,
+  customOpNames: String,
+  customEdNames: String,
   detectedChapters: List<DetectedSkipChapter>,
   onModeChange: (ChapterSkipMode) -> Unit,
   onSkipOpChange: (Boolean) -> Unit,
   onSkipEdChange: (Boolean) -> Unit,
   onSkipPreviewChange: (Boolean) -> Unit,
+  onSaveCustomNames: (String, String) -> Unit,
   onDismissRequest: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val cs = MaterialTheme.colorScheme
+  var customExpanded by remember { mutableStateOf(false) }
+  var opInput by remember(customOpNames) { mutableStateOf(customOpNames) }
+  var edInput by remember(customEdNames) { mutableStateOf(customEdNames) }
+
   PlayerSheet(onDismissRequest = onDismissRequest, modifier = modifier) {
     Column(
       modifier = Modifier
@@ -231,12 +231,99 @@ fun ChapterSkipSheet(
         }
       }
 
-      SkipToggleRow("跳过片头 (OP)", skipOp, onSkipOpChange)
-      SkipToggleRow("跳过片尾 (ED)", skipEd, onSkipEdChange)
+      SkipToggleRow("跳过片头", skipOp, onSkipOpChange)
+      SkipToggleRow("跳过片尾", skipEd, onSkipEdChange)
       SkipToggleRow("跳过预告", skipPreview, onSkipPreviewChange)
 
+      // Collapsible custom chapter names editor
+      val hasCustomNames = customOpNames.isNotBlank() || customEdNames.isNotBlank()
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(12.dp))
+          .background(cs.surfaceBright)
+          .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable { customExpanded = !customExpanded },
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = "自定义章节名",
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = cs.onSurface,
+          )
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Text(
+              text = if (hasCustomNames) "已设置" else "未设置",
+              style = MaterialTheme.typography.labelMedium,
+              color = if (hasCustomNames) cs.primary else cs.onSurfaceVariant,
+              fontWeight = if (hasCustomNames) FontWeight.SemiBold else FontWeight.Normal,
+            )
+            Icon(
+              imageVector = if (customExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+              contentDescription = null,
+              tint = cs.onSurfaceVariant,
+              modifier = Modifier.size(18.dp),
+            )
+          }
+        }
+
+        if (customExpanded) {
+          OutlinedTextField(
+            value = opInput,
+            onValueChange = { opInput = it },
+            label = { Text("片头章节名") },
+            placeholder = { Text("逗号分隔") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp),
+          )
+          OutlinedTextField(
+            value = edInput,
+            onValueChange = { edInput = it },
+            label = { Text("片尾章节名") },
+            placeholder = { Text("逗号分隔") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp),
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Button(
+              onClick = { onSaveCustomNames(opInput, edInput) },
+              modifier = Modifier.weight(1f),
+              shape = RoundedCornerShape(10.dp),
+            ) {
+              Text("保存")
+            }
+            OutlinedButton(
+              onClick = {
+                opInput = ""
+                edInput = ""
+                onSaveCustomNames("", "")
+              },
+              enabled = opInput.isNotBlank() || edInput.isNotBlank() || hasCustomNames,
+              shape = RoundedCornerShape(10.dp),
+            ) {
+              Text("清空")
+            }
+          }
+        }
+      }
+
       val summaryText = if (detectedChapters.isEmpty()) {
-        "当前视频未检测到 OP/ED 章节标注"
+        "未检测到 OP/ED 章节"
       } else {
         "已识别：" + detectedChapters.joinToString(" · ") {
           "${it.kind.label} ${Utils.prettyTime(it.startSec)}-${Utils.prettyTime(it.endSec)}"
@@ -308,7 +395,7 @@ fun PlaylistSheet(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
-          text = "选集列表",
+          text = "选集",
           style = MaterialTheme.typography.titleMedium,
           fontWeight = FontWeight.Bold,
           color = cs.onSurface,

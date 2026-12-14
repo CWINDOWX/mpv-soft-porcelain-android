@@ -229,7 +229,7 @@ class DanmakuManager(
     val norm = PorcelainPreferences.normalizeDanmakuServerUrl(rawUrl)
     if (norm == null) {
       _serverTestIsError.value = true
-      _serverTestMessage.value = "地址格式无效，请输入正确的 http(s):// 地址"
+      _serverTestMessage.value = "地址格式无效"
       return
     }
     val changed = !PorcelainPreferences.isSameDanmakuServer(preferences.resolveDanmakuApiBaseUrl(), norm)
@@ -241,7 +241,7 @@ class DanmakuManager(
     _selectedAnime.value = null
     _searchError.value = null
 
-    testApiServer(norm, prefix = if (changed) "已切换，" else "")
+    testApiServer(norm, prefix = if (changed) "已切换 · " else "")
     if (changed && reloadCurrent && currentFileName.isNotBlank()) {
       startLoadForCurrentVideo(forceLoad = true, skipLocalXml = true)
     }
@@ -257,7 +257,7 @@ class DanmakuManager(
       _searchResults.value = emptyList()
       _selectedAnime.value = null
       _searchError.value = null
-      testApiServer(next, prefix = "已删除并回退默认，")
+      testApiServer(next, prefix = "已恢复默认 · ")
       if (currentFileName.isNotBlank()) {
         startLoadForCurrentVideo(forceLoad = true, skipLocalXml = true)
       }
@@ -269,7 +269,7 @@ class DanmakuManager(
     val target = rawUrl ?: preferences.resolveDanmakuApiBaseUrl()
     _serverTesting.value = true
     _serverTestIsError.value = false
-    _serverTestMessage.value = "${prefix}正在测试 ${PorcelainPreferences.danmakuServerShortLabel(target, compact = true)} …"
+    _serverTestMessage.value = "${prefix}测试中…"
     scope.launch(Dispatchers.IO) {
       val res = api.testConnection(target)
       if (testGen != testGeneration.get()) return@launch
@@ -277,7 +277,7 @@ class DanmakuManager(
       res.fold(
         onSuccess = { info ->
           _serverTestIsError.value = false
-          _serverTestMessage.value = "${prefix}连接正常 · ${info.elapsedMs} ms（返回 ${info.animeCount} 条）"
+          _serverTestMessage.value = "${prefix}连接正常 · ${info.elapsedMs} ms"
         },
         onFailure = { e ->
           _serverTestIsError.value = true
@@ -312,12 +312,12 @@ class DanmakuManager(
 
     if (!forceLoad && !preferences.danmakuAutoLoad.get()) {
       _loading.value = false
-      _statusMessage.value = "自动加载已关闭，可手动搜索弹幕"
+      _statusMessage.value = "自动匹配已关闭"
       return
     }
 
     _loading.value = true
-    _statusMessage.value = "正在匹配弹幕…"
+    _statusMessage.value = "匹配弹幕中…"
 
     scope.launch(Dispatchers.IO) {
       // 1. Check sibling local .xml danmaku file first if filesystem path is readable
@@ -405,7 +405,7 @@ class DanmakuManager(
 
       if (gen == loadGeneration.get()) {
         _loading.value = false
-        _statusMessage.value = "未自动匹配到弹幕，可点弹幕图标手动搜索"
+        _statusMessage.value = "未匹配到弹幕"
       }
     }
   }
@@ -422,7 +422,7 @@ class DanmakuManager(
     scope.launch(Dispatchers.IO) {
       if (!preferences.danmakuAutoLoad.get() || _sourceInfo.value != null || gen != loadGeneration.get()) return@launch
       _loading.value = true
-      _statusMessage.value = "通过 Bangumi 中文名补充匹配弹幕…"
+      _statusMessage.value = "匹配弹幕中…"
       val matched = api.matchByTitle(chineseTitle, season, episode).getOrNull()
       if (matched != null && gen == loadGeneration.get() && _sourceInfo.value == null) {
         val ok = fetchAndActivateEpisode(
@@ -436,7 +436,7 @@ class DanmakuManager(
       }
       if (gen == loadGeneration.get() && _sourceInfo.value == null) {
         _loading.value = false
-        _statusMessage.value = "未自动匹配到弹幕，可点弹幕图标手动搜索"
+        _statusMessage.value = "未匹配到弹幕"
       }
     }
   }
@@ -451,7 +451,7 @@ class DanmakuManager(
       api.searchAnime(q)
         .onSuccess { list ->
           _searchResults.value = list
-          if (list.isEmpty()) _searchError.value = "未搜索到相关番剧"
+          if (list.isEmpty()) _searchError.value = "无结果"
         }
         .onFailure { e ->
           _searchResults.value = emptyList()
@@ -468,7 +468,7 @@ class DanmakuManager(
       api.getEpisodes(anime.bangumiId)
         .onSuccess { eps ->
           _selectedAnime.value = anime to eps
-          if (eps.isEmpty()) _searchError.value = "该番剧暂无剧集列表"
+          if (eps.isEmpty()) _searchError.value = "暂无剧集"
         }
         .onFailure { e ->
           _searchError.value = e.message ?: "获取剧集失败"
@@ -486,7 +486,7 @@ class DanmakuManager(
     // Bump generation so any in-flight auto-match or Bangumi fallback cannot overwrite manual selection
     val gen = loadGeneration.incrementAndGet()
     _loading.value = true
-    _statusMessage.value = "正在加载弹幕…"
+    _statusMessage.value = "加载中…"
     scope.launch(Dispatchers.IO) {
       val ok = fetchAndActivateEpisode(
         gen = gen,
@@ -505,7 +505,7 @@ class DanmakuManager(
     // Bump generation so any in-flight network auto-match cannot overwrite imported local XML
     val gen = loadGeneration.incrementAndGet()
     _loading.value = true
-    _statusMessage.value = "正在解析本地弹幕…"
+    _statusMessage.value = "解析中…"
     scope.launch(Dispatchers.IO) {
       val parsed = runCatching {
         context.contentResolver.openInputStream(uri)?.use { DanmakuXmlParser.parseBilibiliXml(it) }
@@ -517,8 +517,8 @@ class DanmakuManager(
       if (gen != loadGeneration.get()) return@launch
       if (parsed.isEmpty()) {
         _loading.value = false
-        _statusMessage.value = "本地弹幕文件为空或格式不支持"
-        withContext(Dispatchers.Main) { onToast("未能解析出弹幕内容") }
+        _statusMessage.value = "文件无效"
+        withContext(Dispatchers.Main) { onToast("解析失败") }
       } else {
         activateLocalItems(gen, label, parsed)
         if (gen == loadGeneration.get() && !_enabled.value) setEnabled(true, showToast = false)
@@ -550,9 +550,9 @@ class DanmakuManager(
         )
         _loading.value = false
         _statusMessage.value = if (list.isEmpty()) {
-          "已匹配《$animeTitle》，但该话暂无弹幕"
+          "暂无弹幕"
         } else {
-          "已加载 ${list.size} 条弹幕"
+          "已加载 ${list.size} 条"
         }
         val baseKey = currentHistoryKey.ifBlank { historyKey(currentFileName) }
         if (saveHistory && baseKey.isNotBlank()) {
@@ -569,7 +569,7 @@ class DanmakuManager(
           )
         }
         withContext(Dispatchers.Main) {
-          if (list.isNotEmpty()) onToast("弹幕已加载 · ${list.size} 条")
+          if (list.isNotEmpty()) onToast("弹幕 ${list.size} 条")
         }
         true
       },
@@ -594,9 +594,9 @@ class DanmakuManager(
       totalCount = items.size,
     )
     _loading.value = false
-    _statusMessage.value = "已加载本地弹幕 ${items.size} 条"
+    _statusMessage.value = "已加载 ${items.size} 条"
     withContext(Dispatchers.Main) {
-      onToast("已加载本地弹幕 · ${items.size} 条")
+      onToast("本地弹幕 ${items.size} 条")
     }
   }
 

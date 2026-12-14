@@ -130,13 +130,13 @@ class BangumiManager(
   fun setApiServer(rawUrl: String) {
     val normalized = PorcelainPreferences.normalizeMirrorUrl(rawUrl)
     if (normalized == null) {
-      _inlineError.value = "请输入有效的 API / 镜像地址"
+      _inlineError.value = "地址格式无效"
       return
     }
     _apiServer.value = normalized
     preferences.bangumiApiServer.set(normalized)
     _inlineError.value = null
-    _inlineStatus.value = "已保存接口地址：$normalized"
+    _inlineStatus.value = "已保存"
   }
 
   fun resetApiServer() {
@@ -144,7 +144,7 @@ class BangumiManager(
     _apiServer.value = def
     preferences.bangumiApiServer.set(def)
     _inlineError.value = null
-    _inlineStatus.value = "已恢复官方地址：$def"
+    _inlineStatus.value = "已恢复默认"
   }
 
   private fun acquireBusy(): Int {
@@ -167,22 +167,21 @@ class BangumiManager(
   }
 
   fun testMirrorConnection() {
-    val target = preferences.resolveBangumiApiBaseUrl()
     val token = preferences.bangumiAccessToken.get().takeIf { it.isNotBlank() }
     val busyToken = acquireBusy()
     _inlineError.value = null
-    _inlineStatus.value = "正在测试读写连通性：$target …"
+    _inlineStatus.value = "测试中…"
     scope.launch(Dispatchers.IO) {
       try {
         api.testConnection(token)
           .onSuccess { res ->
-            val cap = if (res.authChecked) "读写与登录正常" else "支持读写同步"
-            _inlineStatus.value = "连接正常（$cap）：$target (${res.elapsedMs} ms)"
+            val authSuffix = if (res.authChecked) " · 已鉴权" else ""
+            _inlineStatus.value = "连接正常 · ${res.elapsedMs} ms$authSuffix"
             _inlineError.value = null
           }
           .onFailure { e ->
             _inlineStatus.value = null
-            _inlineError.value = "连接失败（$target）：${e.message ?: "无法访问"}"
+            _inlineError.value = e.message ?: "连接失败"
           }
       } finally {
         releaseBusy(busyToken)
@@ -312,12 +311,12 @@ class BangumiManager(
   fun loginWithToken(rawToken: String) {
     val clean = rawToken.trim()
     if (clean.isEmpty()) {
-      _inlineError.value = "请粘贴从 Bangumi 生成的 Access Token"
+      _inlineError.value = "请输入 Access Token"
       return
     }
     val busyToken = acquireBusy()
     _inlineError.value = null
-    _inlineStatus.value = "正在验证 Token…"
+    _inlineStatus.value = "验证中…"
     scope.launch(Dispatchers.IO) {
       try {
         api.verifyToken(clean)
@@ -326,13 +325,13 @@ class BangumiManager(
             preferences.bangumiUsername.set(u.username)
             preferences.bangumiNickname.set(u.nickname)
             _user.value = u
-            _inlineStatus.value = "已登录：${u.nickname} (@${u.username})"
+            _inlineStatus.value = "已登录：${u.nickname}"
             _inlineError.value = null
-            withContext(Dispatchers.Main) { onToast("Bangumi 登录成功：${u.nickname}") }
+            withContext(Dispatchers.Main) { onToast("已登录：${u.nickname}") }
           }
           .onFailure { e ->
             _inlineStatus.value = null
-            _inlineError.value = e.message ?: "登录验证失败"
+            _inlineError.value = e.message ?: "登录失败"
           }
       } finally {
         releaseBusy(busyToken)
@@ -346,7 +345,7 @@ class BangumiManager(
     preferences.bangumiNickname.set("")
     _user.value = null
     _showEndPrompt.value = false
-    _inlineStatus.value = "已退出 Bangumi 登录"
+    _inlineStatus.value = "已退出"
     _inlineError.value = null
   }
 
@@ -360,7 +359,7 @@ class BangumiManager(
       api.searchSubjects(q, token)
         .onSuccess { list ->
           _searchResults.value = list
-          if (list.isEmpty()) _inlineError.value = "未搜索到匹配的 Bangumi 条目"
+          if (list.isEmpty()) _inlineError.value = "无结果"
         }
         .onFailure { e ->
           _searchResults.value = emptyList()
@@ -381,7 +380,7 @@ class BangumiManager(
 
     val busyToken = acquireBusy()
     _inlineError.value = null
-    _inlineStatus.value = "正在绑定《${subject.displayName}》…"
+    _inlineStatus.value = "绑定中…"
 
     scope.launch(Dispatchers.IO) {
       try {
@@ -418,11 +417,7 @@ class BangumiManager(
         persistResolvedVideoMeta(capturedFileName, capturedFolderKey, updated)
         _match.value = updated
         _markedWatched.value = false
-        _inlineStatus.value = if (capturedFolderKey.isNotBlank()) {
-          "已绑定目录到《${subject.displayName}》并同步列表标题"
-        } else {
-          "已切换到《${subject.displayName}》并同步标题"
-        }
+        _inlineStatus.value = "已绑定《${subject.displayName}》"
         onChineseTitleResolved(updated.subjectName, updated.season, updated.episodeNumber)
         withContext(Dispatchers.Main) { onToast("已绑定：${subject.displayName}") }
       } finally {
@@ -435,17 +430,17 @@ class BangumiManager(
     val u = _user.value
     val token = preferences.bangumiAccessToken.get().trim()
     if (u == null || token.isEmpty()) {
-      _inlineError.value = "请先粘贴 Access Token 登录 Bangumi"
+      _inlineError.value = "请先登录"
       return
     }
     val m = _match.value
     if (m == null) {
-      _inlineError.value = "尚未匹配到番剧，请先搜索并绑定"
+      _inlineError.value = "请先绑定番剧"
       return
     }
     val epNum = m.episodeNumber
     if (epNum == null) {
-      _inlineError.value = "未能从文件名识别当前集数"
+      _inlineError.value = "未识别集数"
       return
     }
 
@@ -454,7 +449,7 @@ class BangumiManager(
     val capturedFolderKey = currentFolderKey
     val busyToken = acquireBusy()
     _inlineError.value = null
-    _inlineStatus.value = "正在同步进度到 Bangumi…"
+    _inlineStatus.value = "同步中…"
     _showEndPrompt.value = false
 
     scope.launch(Dispatchers.IO) {
@@ -473,7 +468,7 @@ class BangumiManager(
         if (epObj == null) {
           if (gen == loadGeneration.get()) {
             _inlineStatus.value = null
-            _inlineError.value = "未在 Bangumi 找到${m.episodeLabel}"
+            _inlineError.value = "未找到${m.episodeLabel}"
           }
           return@launch
         }
@@ -488,9 +483,9 @@ class BangumiManager(
             // Persist metadata under the episode that was actually marked watched (captured at request start)
             persistResolvedVideoMeta(capturedFileName, capturedFolderKey, refreshed)
             val msg = if (fromAuto) {
-              "Bangumi 已自动同步：${refreshed.subjectName} ${refreshed.episodeLabel}"
+              "已自动同步 ${refreshed.episodeLabel}"
             } else {
-              "已同步：${refreshed.subjectName} ${refreshed.episodeLabel}"
+              "已同步 ${refreshed.episodeLabel}"
             }
             // Only mutate live UI state if the user is still watching the same episode & subject
             if (gen == loadGeneration.get() && _match.value?.subjectId == m.subjectId && _match.value?.episodeNumber == epNum) {

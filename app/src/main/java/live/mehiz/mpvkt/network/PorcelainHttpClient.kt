@@ -90,7 +90,7 @@ object PorcelainHttpClient {
         if (statusCode in setOf(301, 302, 303, 307, 308)) {
           val location = conn.getHeaderField("Location")?.trim().orEmpty()
           if (location.isEmpty()) {
-            return HttpResponse(code = statusCode, body = "", error = "服务器返回重定向但缺少目标地址 (HTTP $statusCode)")
+            return HttpResponse(code = statusCode, body = "", error = "重定向异常 HTTP $statusCode")
           }
           val nextUrl = URL(currentUrl, location)
           val sameHost = currentUrl.host.equals(nextUrl.host, ignoreCase = true)
@@ -100,14 +100,14 @@ object PorcelainHttpClient {
             return HttpResponse(
               code = statusCode,
               body = "",
-              error = "目标重定向至 ${nextUrl.host}，已中止以保护登录凭据，请直接填写最终镜像地址",
+              error = "跨站重定向至 ${nextUrl.host}，已中止",
             )
           }
           if (currentMethod !in setOf("GET", "HEAD") && !sameHost) {
             return HttpResponse(
               code = statusCode,
               body = "",
-              error = "写请求被重定向至其他域名 (${nextUrl.host})，请直接填写最终镜像地址",
+              error = "写请求重定向至 ${nextUrl.host}，已中止",
             )
           }
           if (statusCode == 303) {
@@ -144,21 +144,21 @@ object PorcelainHttpClient {
         }
 
         if (truncated) {
-          return HttpResponse(code = 0, body = "", error = "响应数据超过 16 MiB 上限，已中止读取")
+          return HttpResponse(code = 0, body = "", error = "响应过大")
         }
         return HttpResponse(code = statusCode, body = body)
       } catch (_: SocketTimeoutException) {
-        return HttpResponse(code = 0, body = "", error = "网络请求超时，请检查网络或代理设置")
+        return HttpResponse(code = 0, body = "", error = "请求超时")
       } catch (_: UnknownHostException) {
-        return HttpResponse(code = 0, body = "", error = "无法解析服务器地址，请检查网络连接")
+        return HttpResponse(code = 0, body = "", error = "无法解析地址")
       } catch (e: IOException) {
-        return HttpResponse(code = 0, body = "", error = "网络连接失败：${e.message ?: "IO 错误"}")
+        return HttpResponse(code = 0, body = "", error = "连接失败：${e.message ?: "IO 错误"}")
       } catch (e: Exception) {
         return HttpResponse(code = 0, body = "", error = e.message ?: "请求异常")
       } finally {
         conn?.disconnect()
       }
     }
-    return HttpResponse(code = 308, body = "", error = "重定向次数过多，请检查镜像站地址")
+    return HttpResponse(code = 308, body = "", error = "重定向过多")
   }
 }

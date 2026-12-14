@@ -119,9 +119,9 @@ data class FolderVideosScreen(
               )
               if (!loading) {
                 val sub = if (resolvedFolderTitle != folderName) {
-                  "${videos.size} 个视频 · $folderName"
+                  "${videos.size} 集 · $folderName"
                 } else {
-                  "${videos.size} 个视频"
+                  "${videos.size} 集"
                 }
                 Text(
                   text = sub,
@@ -161,7 +161,7 @@ data class FolderVideosScreen(
             contentAlignment = Alignment.Center,
           ) {
             Text(
-              text = "该文件夹下暂无视频",
+              text = "暂无视频",
               color = cs.onSurfaceVariant,
               style = MaterialTheme.typography.bodyLarge,
             )

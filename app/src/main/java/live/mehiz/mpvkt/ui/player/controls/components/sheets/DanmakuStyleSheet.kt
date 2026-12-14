@@ -4,11 +4,8 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,18 +38,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -65,6 +56,8 @@ import live.mehiz.mpvkt.danmaku.DanmakuFontOption
 import live.mehiz.mpvkt.danmaku.DanmakuPreset
 import live.mehiz.mpvkt.danmaku.DanmakuStyleConfig
 import live.mehiz.mpvkt.preferences.preference.collectAsState
+import live.mehiz.mpvkt.ui.player.controls.components.MagneticTrackTick
+import live.mehiz.mpvkt.ui.player.controls.components.PorcelainMagneticTrack
 import live.mehiz.mpvkt.ui.theme.CustomFontManager
 import live.mehiz.mpvkt.ui.theme.CustomFontSlot
 import java.util.Locale
@@ -313,7 +306,7 @@ fun DanmakuStylePanelOverlay(
             max = 20f,
             step = 1f,
             inverted = true,
-            valueText = "$speedTag (${style.scrollSeconds}s)",
+            valueText = "$speedTag · ${style.scrollSeconds}s",
             snaps = listOf(
               MagneticSnapPoint(18f, "慢"),
               MagneticSnapPoint(15f, "柔和"),
@@ -404,7 +397,7 @@ fun DanmakuStylePanelOverlay(
                 porcelainPrefs.danmakuCustomFontPath.set(imported.path)
                 porcelainPrefs.danmakuCustomFontName.set(imported.displayName)
                 onUpdateStyle { it.copy(fontChoice = DanmakuFontOption.Custom.id) }
-                Toast.makeText(context, "已切换弹幕字体：${imported.displayName}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "已切换：${imported.displayName}", Toast.LENGTH_SHORT).show()
               }
               .onFailure { err ->
                 Toast.makeText(context, err.message ?: "字体加载失败", Toast.LENGTH_SHORT).show()
@@ -566,7 +559,6 @@ private fun MagneticSnapSlider(
 ) {
   val cs = MaterialTheme.colorScheme
   val haptics = LocalHapticFeedback.current
-  var lastSnapped by remember { mutableStateOf<Float?>(null) }
 
   fun valToNorm(v: Float): Float {
     val raw = ((v - min) / (max - min)).coerceIn(0f, 1f)
@@ -592,12 +584,9 @@ private fun MagneticSnapSlider(
     return stepped.coerceIn(min, max) to false
   }
 
-  val norm = valToNorm(value)
-  val trackColor = cs.outlineVariant
-  val activeColor = cs.primary
-  val mutedColor = cs.onSurfaceVariant
-  val surfaceBrightColor = cs.surfaceBright
-  val shadowColor = cs.onSurface.copy(alpha = 0.14f)
+  val ticks = remember(snaps, min, max, inverted) {
+    snaps.map { MagneticTrackTick(valToNorm(it.value), major = true) }
+  }
 
   Column(modifier = Modifier.fillMaxWidth()) {
     Row(
@@ -619,107 +608,17 @@ private fun MagneticSnapSlider(
       )
     }
 
-    Box(
-      modifier = Modifier
-        .fillMaxWidth()
-        .height(28.dp)
-        .pointerInput(min, max, step, inverted) {
-          detectTapGestures(
-            onTap = { offset ->
-              val padPx = 8.dp.toPx()
-              val trackW = (size.width - padPx * 2).coerceAtLeast(1f)
-              val t = ((offset.x - padPx) / trackW).coerceIn(0f, 1f)
-              val (nv, snapped) = normToVal(t)
-              if (snapped) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-              onValueChange(nv)
-            },
-          )
-        }
-        .pointerInput(min, max, step, inverted) {
-          detectHorizontalDragGestures(
-            onDragStart = { offset ->
-              val padPx = 8.dp.toPx()
-              val trackW = (size.width - padPx * 2).coerceAtLeast(1f)
-              val t = ((offset.x - padPx) / trackW).coerceIn(0f, 1f)
-              val (nv, snapped) = normToVal(t)
-              lastSnapped = if (snapped) nv else null
-              onValueChange(nv)
-            },
-            onHorizontalDrag = { change, _ ->
-              change.consume()
-              val padPx = 8.dp.toPx()
-              val trackW = (size.width - padPx * 2).coerceAtLeast(1f)
-              val t = ((change.position.x - padPx) / trackW).coerceIn(0f, 1f)
-              val (nv, snapped) = normToVal(t)
-              if (snapped && lastSnapped != nv) {
-                lastSnapped = nv
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-              } else if (!snapped) {
-                lastSnapped = null
-              }
-              onValueChange(nv)
-            },
-          )
-        },
-    ) {
-      Canvas(modifier = Modifier.fillMaxSize()) {
-        val thumbR = 7.5.dp.toPx()
-        val trackH = 5.dp.toPx()
-        val trAx = thumbR
-        val trBx = size.width - thumbR
-        val trW = (trBx - trAx).coerceAtLeast(1f)
-        val cy = size.height / 2f
-        val fillX = trAx + trW * norm
-
-        drawRoundRect(
-          color = trackColor,
-          topLeft = Offset(trAx, cy - trackH / 2f),
-          size = Size(trW, trackH),
-          cornerRadius = CornerRadius(trackH / 2f, trackH / 2f),
-        )
-        if (fillX > trAx + 1f) {
-          drawRoundRect(
-            color = activeColor,
-            topLeft = Offset(trAx, cy - trackH / 2f),
-            size = Size(fillX - trAx, trackH),
-            cornerRadius = CornerRadius(trackH / 2f, trackH / 2f),
-          )
-        }
-
-        val dotR = 2.6.dp.toPx()
-        for (sp in snaps) {
-          val st = valToNorm(sp.value)
-          val sx = trAx + trW * st
-          val passed = st <= norm + 0.005f
-          drawCircle(
-            color = if (passed) activeColor else mutedColor.copy(alpha = 0.5f),
-            radius = dotR + 0.9.dp.toPx(),
-            center = Offset(sx, cy),
-          )
-          drawCircle(
-            color = surfaceBrightColor,
-            radius = dotR - 0.3.dp.toPx(),
-            center = Offset(sx, cy),
-          )
-        }
-
-        drawCircle(
-          color = shadowColor,
-          radius = thumbR + 1.2.dp.toPx(),
-          center = Offset(fillX, cy + 0.8.dp.toPx()),
-        )
-        drawCircle(
-          color = activeColor,
-          radius = thumbR,
-          center = Offset(fillX, cy),
-        )
-        drawCircle(
-          color = surfaceBrightColor,
-          radius = thumbR - 2.2.dp.toPx(),
-          center = Offset(fillX, cy),
-        )
-      }
-    }
+    PorcelainMagneticTrack(
+      norm = valToNorm(value),
+      ticks = ticks,
+      onNormChange = ::normToVal,
+      onValueResolved = onValueChange,
+      height = 28.dp,
+      thumbRadius = 7.5.dp,
+      trackHeight = 5.dp,
+      touchPad = 8.dp,
+      pointerKey = Triple(min, max, inverted),
+    )
 
     Row(
       modifier = Modifier.fillMaxWidth(),

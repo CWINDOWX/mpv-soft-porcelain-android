@@ -29,7 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
@@ -64,7 +63,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import com.github.k1rakishou.fsaf.FileManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -116,17 +114,6 @@ object HomeScreen : Screen {
       ActivityResultContracts.OpenDocument(),
     ) { uri ->
       if (uri != null) playFile(uri.toString(), context)
-    }
-
-    val fileManager = remember { FileManager(context) }
-    val directoryPicker = rememberLauncherForActivityResult(
-      ActivityResultContracts.OpenDocumentTree(),
-    ) { uri ->
-      if (uri != null) {
-        fileManager.fromUri(uri)?.getFullPath()?.let { path ->
-          backstack.add(FilePickerScreen(path))
-        }
-      }
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -188,9 +175,6 @@ object HomeScreen : Screen {
             IconButton(onClick = { documentPicker.launch(arrayOf("video/*", "*/*")) }) {
               Icon(Icons.Default.FileOpen, contentDescription = "选择视频")
             }
-            IconButton(onClick = { directoryPicker.launch(null) }) {
-              Icon(Icons.Default.FolderOpen, contentDescription = "浏览目录")
-            }
             IconButton(onClick = { backstack.add(PreferencesScreen) }) {
               Icon(Icons.Default.Settings, contentDescription = "设置")
             }
@@ -237,18 +221,13 @@ object HomeScreen : Screen {
                   fontWeight = FontWeight.Bold,
                   color = cs.onSurface,
                 )
-                Text(
-                  text = "授权读取本地视频后，将按文件夹自动整理番剧并支持同目录连播与进度记录。",
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = cs.onSurfaceVariant,
-                )
                 Spacer(modifier = Modifier.height(4.dp))
                 Button(
                   onClick = { permissionLauncher.launch(requiredVideoPermission()) },
                   modifier = Modifier.fillMaxWidth(),
                   shape = RoundedCornerShape(12.dp),
                 ) {
-                  Text("授权扫描本地视频", fontWeight = FontWeight.SemiBold)
+                  Text("授予权限", fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(
                   onClick = { documentPicker.launch(arrayOf("video/*", "*/*")) },
@@ -257,7 +236,7 @@ object HomeScreen : Screen {
                 ) {
                   Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                   Spacer(modifier = Modifier.width(6.dp))
-                  Text("直接选择单个视频")
+                  Text("选择视频")
                 }
               }
             }
@@ -288,21 +267,16 @@ object HomeScreen : Screen {
               verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
               Text(
-                text = "未扫描到本地视频",
+                text = "暂无视频",
                 style = MaterialTheme.typography.titleMedium,
                 color = cs.onSurface,
                 fontWeight = FontWeight.SemiBold,
-              )
-              Text(
-                text = "可点击右上角文件图标直接打开视频，或浏览指定目录",
-                style = MaterialTheme.typography.bodySmall,
-                color = cs.onSurfaceVariant,
               )
               Button(
                 onClick = { documentPicker.launch(arrayOf("video/*", "*/*")) },
                 shape = RoundedCornerShape(12.dp),
               ) {
-                Text("选择本地视频")
+                Text("选择视频")
               }
             }
           }

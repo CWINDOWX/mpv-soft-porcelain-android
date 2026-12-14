@@ -21,9 +21,7 @@ import live.mehiz.mpvkt.App
 import live.mehiz.mpvkt.R
 import live.mehiz.mpvkt.preferences.preference.collectAsState
 import live.mehiz.mpvkt.presentation.Screen
-import live.mehiz.mpvkt.ui.player.Debanding
 import live.mehiz.mpvkt.ui.utils.LocalBackStack
-import me.zhanghai.compose.preference.ListPreference
 import me.zhanghai.compose.preference.ProvidePreferenceLocals
 import me.zhanghai.compose.preference.SwitchPreference
 
@@ -69,15 +67,6 @@ object DecoderPreferencesScreen : Screen {
               preferences.gpuNext.set(it)
             },
             title = { Text(stringResource(R.string.pref_decoder_gpu_next_title)) },
-            summary = { Text(stringResource(R.string.pref_decoder_gpu_next_summary)) },
-          )
-          val debanding by preferences.debanding.collectAsState()
-          ListPreference(
-            value = debanding,
-            onValueChange = { preferences.debanding.set(it) },
-            values = Debanding.entries,
-            title = { Text(stringResource(R.string.pref_decoder_debanding_title)) },
-            summary = { Text(debanding.name) },
           )
           val useYUV420p by preferences.useYUV420P.collectAsState()
           SwitchPreference(
@@ -86,7 +75,6 @@ object DecoderPreferencesScreen : Screen {
               preferences.useYUV420P.set(it)
             },
             title = { Text(stringResource(R.string.pref_decoder_yuv420p_title)) },
-            summary = { Text(stringResource(R.string.pref_decoder_yuv420p_summary)) },
           )
         }
       }

@@ -43,8 +43,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.mikepenz.aboutlibraries.ui.compose.android.produceLibraries
 import com.mikepenz.aboutlibraries.ui.compose.m3.LibrariesContainer
-import compose.icons.SimpleIcons
-import compose.icons.simpleicons.Github
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import live.mehiz.mpvkt.App
@@ -84,21 +82,17 @@ object AboutScreen : Screen {
     fun triggerUpdateCheck() {
       if (checkingUpdate) return
       checkingUpdate = true
-      updateStatusNote = "正在检查 GitHub 更新…"
+      updateStatusNote = "检查更新中…"
       scope.launch {
         when (val result = GitHubUpdateChecker.checkLatestRelease(App.graph.json)) {
           is UpdateCheckResult.UpdateAvailable -> {
             availableRelease = result.release
-            updateStatusNote = "发现新版本：${result.release.tagName}"
+            updateStatusNote = "发现新版本 ${result.release.tagName}"
           }
 
           is UpdateCheckResult.UpToDate -> {
-            updateStatusNote = if (result.latestTag != null) {
-              "已是最新版本（最新 ${result.latestTag}）"
-            } else {
-              "已是最新版本（仓库暂未发布 Release）"
-            }
-            Toast.makeText(context, "当前已是最新版本 (${BuildConfig.VERSION_NAME})", Toast.LENGTH_SHORT).show()
+            updateStatusNote = "已是最新"
+            Toast.makeText(context, "已是最新", Toast.LENGTH_SHORT).show()
           }
 
           is UpdateCheckResult.Error -> {
@@ -149,9 +143,8 @@ object AboutScreen : Screen {
           Preference(
             title = { Text(text = stringResource(id = R.string.pref_about_app_version)) },
             summary = {
-              val versionLine = "v${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_SHA})"
-              val note = updateStatusNote ?: "点击检查 GitHub 更新"
-              Text(text = "$versionLine · $note")
+              val note = updateStatusNote ?: "检查更新"
+              Text(text = "v${BuildConfig.VERSION_NAME} · $note")
             },
             widgetContainer = if (checkingUpdate) {
               {
@@ -166,12 +159,11 @@ object AboutScreen : Screen {
             onClick = ::triggerUpdateCheck,
           )
           Preference(
-            title = { Text(text = "复制设备与版本信息") },
-            summary = { Text(text = "用于反馈问题时附带系统环境") },
+            title = { Text(text = "复制设备信息") },
             onClick = {
               val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
               cm?.setPrimaryClip(ClipData.newPlainText("device_info", collectDeviceInfo()))
-              Toast.makeText(context, "已复制设备信息", Toast.LENGTH_SHORT).show()
+              Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
             },
           )
           Preference(
@@ -184,7 +176,11 @@ object AboutScreen : Screen {
           horizontalArrangement = Arrangement.Center,
         ) {
           IconButton(onClick = { openUrl(context.getString(R.string.github_repo_url)) }) {
-            Icon(imageVector = SimpleIcons.Github, contentDescription = "GitHub")
+            Icon(
+              painter = painterResource(id = R.drawable.ic_github),
+              contentDescription = "GitHub",
+              modifier = Modifier.size(24.dp),
+            )
           }
         }
       }
@@ -211,7 +207,7 @@ object AboutScreen : Screen {
               fontWeight = FontWeight.SemiBold,
             )
             Text(
-              text = release.body.ifBlank { "暂无更新说明，可前往发布页查看详情。" },
+              text = release.body.ifBlank { "暂无更新说明" },
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -224,7 +220,7 @@ object AboutScreen : Screen {
               openUrl(release.apkDownloadUrl ?: release.htmlUrl)
             },
           ) {
-            Text(if (release.apkDownloadUrl != null) "下载新版 APK" else "前往发布页")
+            Text(if (release.apkDownloadUrl != null) "下载 APK" else "发布页")
           }
         },
         dismissButton = {

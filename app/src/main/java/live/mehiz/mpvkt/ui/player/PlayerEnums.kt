@@ -38,28 +38,8 @@ enum class CustomKeyCodes(val keyCode: String) {
   MediaNext("0x10006"),
 }
 
-enum class Decoder(val title: String, val value: String) {
-  AutoCopy("Auto", "auto-copy"),
-  Auto("Auto", "auto"),
-  SW("SW", "no"),
-  HW("HW", "mediacodec-copy"),
-  HWPlus("HW+", "mediacodec"),
-  ;
-
-  companion object {
-    fun getDecoderFromValue(value: String): Decoder = Decoder.entries.first { it.value == value }
-  }
-}
-
-enum class Debanding(@StringRes val titleRes: Int) {
-  None(R.string.player_sheets_deband_none),
-  CPU(R.string.player_sheets_deband_cpu),
-  GPU(R.string.player_sheets_deband_gpu),
-}
-
 enum class Sheets {
   None,
-  PlaybackSpeed,
   ShaderPresets,
   ChapterSkip,
   Playlist,
@@ -68,7 +48,6 @@ enum class Sheets {
   SubtitleTracks,
   AudioTracks,
   Chapters,
-  Decoders,
   More,
 }
 
@@ -117,42 +96,5 @@ enum class VideoFilters(
     R.string.player_sheets_filters_hue,
     { it.hueFilter },
     "hue",
-  ),
-}
-
-enum class DebandSettings(
-  @StringRes val titleRes: Int,
-  val preference: (DecoderPreferences) -> Preference<Int>,
-  val mpvProperty: String,
-  val start: Int,
-  val end: Int,
-) {
-  Iterations(
-    R.string.player_sheets_deband_iterations,
-    { it.debandIterations },
-    "deband-iterations",
-    0,
-    16,
-  ),
-  Threshold(
-    R.string.player_sheets_deband_threshold,
-    { it.debandThreshold },
-    "deband-threshold",
-    0,
-    200,
-  ),
-  Range(
-    R.string.player_sheets_deband_range,
-    { it.debandRange },
-    "deband-range",
-    1,
-    64,
-  ),
-  Grain(
-    R.string.player_sheets_deband_grain,
-    { it.debandGrain },
-    "deband-grain",
-    0,
-    200,
   ),
 }
