@@ -3,6 +3,8 @@ package live.mehiz.mpvkt.bangumi
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -54,7 +56,6 @@ class BangumiManager(
   private val scope: CoroutineScope,
 ) {
   companion object {
-    private const val END_PROMPT_REMAINING_SEC = 90
     private const val MIN_DURATION_FOR_END_SYNC_SEC = 180
   }
 
@@ -62,6 +63,7 @@ class BangumiManager(
   private val loadGeneration = AtomicInteger(0)
   private val busyTokenSeq = AtomicInteger(0)
   @Volatile private var activeBusyToken: Int = 0
+  private var endPromptAutoHideJob: Job? = null
 
   private var currentFolderKey: String = ""
   private var currentFolderName: String = ""
@@ -106,6 +108,18 @@ class BangumiManager(
   var onChineseTitleResolved: (chineseTitle: String, season: Int?, episode: Double?) -> Unit = { _, _, _ -> }
 
   init {
+    scope.launch {
+      preferences.bangumiSyncMode.changes().collect { mode ->
+        _syncMode.value = mode
+        if (mode == BangumiSyncMode.Off) hideEndPrompt()
+      }
+    }
+    scope.launch {
+      preferences.bangumiApiServer.changes().collect { raw ->
+        _apiServer.value = PorcelainPreferences.normalizeMirrorUrl(raw)
+          ?: PorcelainPreferences.DEFAULT_BANGUMI_API
+      }
+    }
     combine(playback.position, playback.duration) { pos, dur -> pos to dur }
       .onEach { (pos, dur) -> evaluateEndSync(pos, dur) }
       .launchIn(scope)
@@ -124,7 +138,7 @@ class BangumiManager(
   fun setSyncMode(mode: BangumiSyncMode) {
     _syncMode.value = mode
     preferences.bangumiSyncMode.set(mode)
-    if (mode == BangumiSyncMode.Off) _showEndPrompt.value = false
+    if (mode == BangumiSyncMode.Off) hideEndPrompt()
   }
 
   fun setApiServer(rawUrl: String) {
@@ -189,8 +203,28 @@ class BangumiManager(
     }
   }
 
-  fun dismissEndPrompt() {
+  private fun hideEndPrompt() {
+    endPromptAutoHideJob?.cancel()
+    endPromptAutoHideJob = null
     _showEndPrompt.value = false
+  }
+
+  private fun showEndPromptWithTimeout() {
+    endPromptAutoHideJob?.cancel()
+    endPromptAutoHideJob = null
+    _showEndPrompt.value = true
+    val timeoutSec = preferences.bangumiPromptTimeoutSec.get().coerceIn(0, 300)
+    if (timeoutSec > 0) {
+      endPromptAutoHideJob = scope.launch {
+        delay(timeoutSec * 1000L)
+        _showEndPrompt.value = false
+        endPromptAutoHideJob = null
+      }
+    }
+  }
+
+  fun dismissEndPrompt() {
+    hideEndPrompt()
     endSyncTriggeredForFile = true
   }
 
@@ -200,7 +234,7 @@ class BangumiManager(
     endSyncTriggeredForFile = false
     _match.value = null
     _markedWatched.value = false
-    _showEndPrompt.value = false
+    hideEndPrompt()
     _inlineStatus.value = null
     _inlineError.value = null
     _searchResults.value = emptyList()
@@ -217,7 +251,7 @@ class BangumiManager(
     endSyncTriggeredForFile = false
     _match.value = null
     _markedWatched.value = false
-    _showEndPrompt.value = false
+    hideEndPrompt()
     _inlineStatus.value = null
     _inlineError.value = null
     _searchResults.value = emptyList()
@@ -344,7 +378,7 @@ class BangumiManager(
     preferences.bangumiUsername.set("")
     preferences.bangumiNickname.set("")
     _user.value = null
-    _showEndPrompt.value = false
+    hideEndPrompt()
     _inlineStatus.value = "已退出"
     _inlineError.value = null
   }
@@ -450,7 +484,7 @@ class BangumiManager(
     val busyToken = acquireBusy()
     _inlineError.value = null
     _inlineStatus.value = "同步中…"
-    _showEndPrompt.value = false
+    hideEndPrompt()
 
     scope.launch(Dispatchers.IO) {
       try {
@@ -541,11 +575,12 @@ class BangumiManager(
     if (m.episodeNumber == null) return
     if (durationSec < MIN_DURATION_FOR_END_SYNC_SEC) return
     val remaining = durationSec - positionSec
-    if (remaining in 1..END_PROMPT_REMAINING_SEC) {
+    val triggerSec = preferences.bangumiRemainingSec.get().coerceIn(5, 600)
+    if (remaining in 1..triggerSec) {
       endSyncTriggeredForFile = true
       when (mode) {
         BangumiSyncMode.Auto -> markCurrentEpisodeWatched(fromAuto = true)
-        BangumiSyncMode.Prompt -> _showEndPrompt.value = true
+        BangumiSyncMode.Prompt -> showEndPromptWithTimeout()
         BangumiSyncMode.Off -> {}
       }
     }

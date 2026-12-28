@@ -2,7 +2,11 @@ package live.mehiz.mpvkt.danmaku
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -30,14 +34,33 @@ data class DandanMatchResult(
   val episodeTitle: String,
 )
 
+data class DandanBestMatchResult(
+  val episodeId: Long,
+  val animeTitle: String,
+  val episodeTitle: String,
+  val comments: List<DanmakuItem>,
+  val comparedCount: Int,
+)
+
 class DandanplayApi(
   private val json: Json,
   private val serverProvider: () -> String,
 ) {
   companion object {
+    private const val TAG = "DandanplayApi"
     private const val HASH_SAMPLE_BYTES = 16 * 1024 * 1024
     private const val CHUNK_BYTES = 64 * 1024
+    private const val MAX_COMPARE_CANDIDATES = 4
     private const val USER_AGENT = "PorcelainMPV-Android/0.2 (mpv-danmaku)"
+
+    private val BRACKET_TAG_TAIL = Regex("""\s*【[^】]*】.*$""")
+    private val FROM_SOURCE_TAIL = Regex("""\s+from\s+[\w_.\-]+\s*$""", RegexOption.IGNORE_CASE)
+    private val ASCII_PAREN_TAIL = Regex("""\s*\([^)]*\)\s*$""")
+    private val CJK_PAREN_TAIL = Regex("""\s*（[^）]*）\s*$""")
+    private val PUNCT_TAIL = Regex("""[!！。.]+$""")
+    private val SEASON_NUM_CN = Regex("""第\s*(\d+)\s*[季部期]""")
+    private val SEASON_HAN_CN = Regex("""第([一二三四五六七八九十]+)[季部期]""")
+    private val SEASON_EN = Regex("""(?i)(?:season\s*|\bs)(\d+)\b""")
   }
 
   private val baseUrl: String
@@ -113,7 +136,7 @@ class DandanplayApi(
     }.getOrNull()
   }
 
-  suspend fun matchByHash(fileName: String, fileHash: String): Result<DandanMatchResult?> {
+  suspend fun matchAllByHash(fileName: String, fileHash: String): Result<List<DandanMatchResult>> {
     val body = buildJsonObject {
       put("fileName", fileName)
       put("fileHash", fileHash)
@@ -131,15 +154,19 @@ class DandanplayApi(
       return Result.failure(IllegalStateException(resp.error ?: "匹配失败 HTTP ${resp.code}"))
     }
     val root = runCatching { json.parseToJsonElement(resp.body).jsonObject }.getOrNull()
-      ?: return Result.success(null)
+      ?: return Result.success(emptyList())
     val isMatched = root["isMatched"]?.jsonPrimitive?.booleanOrNull == true
     val matches = root["matches"] as? JsonArray
-    if (!isMatched || matches.isNullOrEmpty()) return Result.success(null)
-    val first = matches[0] as? JsonObject ?: return Result.success(null)
-    val epId = first["episodeId"]?.jsonPrimitive?.longOrNull ?: return Result.success(null)
-    val animeTitle = first["animeTitle"]?.jsonPrimitive?.contentOrNull.orEmpty()
-    val episodeTitle = first["episodeTitle"]?.jsonPrimitive?.contentOrNull.orEmpty()
-    return Result.success(DandanMatchResult(epId, animeTitle, episodeTitle))
+    if (!isMatched || matches.isNullOrEmpty()) return Result.success(emptyList())
+    val out = ArrayList<DandanMatchResult>(matches.size)
+    for (el in matches) {
+      val obj = el as? JsonObject ?: continue
+      val epId = obj["episodeId"]?.jsonPrimitive?.longOrNull ?: continue
+      val animeTitle = obj["animeTitle"]?.jsonPrimitive?.contentOrNull.orEmpty()
+      val episodeTitle = obj["episodeTitle"]?.jsonPrimitive?.contentOrNull.orEmpty()
+      out.add(DandanMatchResult(epId, animeTitle, episodeTitle))
+    }
+    return Result.success(out)
   }
 
   suspend fun searchAnime(keyword: String): Result<List<DanmakuSearchAnime>> {
@@ -220,48 +247,182 @@ class DandanplayApi(
     }
   }
 
-  suspend fun matchByTitle(title: String, season: Int?, episode: Double): Result<DandanMatchResult?> {
+  /**
+   * Fetches comments for up to [MAX_COMPARE_CANDIDATES] deduplicated candidate episodes in parallel
+   * and returns the one with the highest non-empty comment count (preserving candidate priority on tie).
+   */
+  suspend fun pickBestByDanmakuCount(
+    candidates: List<DandanMatchResult>,
+    chConvert: Int,
+  ): DandanBestMatchResult? {
+    val unique = candidates.distinctBy { it.episodeId }.take(MAX_COMPARE_CANDIDATES)
+    if (unique.isEmpty()) return null
+    if (unique.size == 1) {
+      val only = unique[0]
+      val list = fetchComments(only.episodeId, chConvert).getOrNull().orEmpty()
+      if (list.isEmpty()) return null
+      return DandanBestMatchResult(only.episodeId, only.animeTitle, only.episodeTitle, list, 1)
+    }
+
+    val fetched = coroutineScope {
+      unique.map { cand ->
+        async(Dispatchers.IO) {
+          cand to fetchComments(cand.episodeId, chConvert).getOrNull().orEmpty()
+        }
+      }.awaitAll()
+    }
+
+    val summary = fetched.joinToString(", ") { (c, list) -> "${c.episodeId}=${list.size}" }
+    Log.i(TAG, "多源弹幕量择优: $summary")
+
+    val best = fetched
+      .filter { (_, list) -> list.isNotEmpty() }
+      .maxByOrNull { (_, list) -> list.size }
+      ?: return null
+
+    Log.i(TAG, "选中弹幕最多源: episodeId=${best.first.episodeId} (${best.second.size} 条) · ${best.first.animeTitle}")
+    return DandanBestMatchResult(
+      episodeId = best.first.episodeId,
+      animeTitle = best.first.animeTitle,
+      episodeTitle = best.first.episodeTitle,
+      comments = best.second,
+      comparedCount = unique.size,
+    )
+  }
+
+  /**
+   * Searches by title, keeps all compatible anime sources (tvseries / web / 动漫 / 番剧 / etc.,
+   * with fallback to all results), resolves matching episodes across up to [MAX_COMPARE_CANDIDATES]
+   * top candidates in parallel, and picks the source with the most danmaku.
+   */
+  suspend fun matchByTitleBest(
+    title: String,
+    season: Int?,
+    episode: Double?,
+    chConvert: Int,
+  ): Result<DandanBestMatchResult?> {
     val animes = searchAnime(title).getOrElse { return Result.failure(it) }
     if (animes.isEmpty()) return Result.success(null)
 
     val wantOva = title.contains("OVA", ignoreCase = true) || title.contains("OAD", ignoreCase = true)
-    val preferredType = if (wantOva) "ova" else "tvseries"
-    val typed = animes.filter { it.type.equals(preferredType, ignoreCase = true) }.ifEmpty { animes }
+    val isMovieQuery = (episode == null)
 
-    val picked = if (typed.size == 1) {
-      typed.first()
-    } else {
-      val effSeason = season ?: 1
-      var target = title.trim()
-      if (effSeason > 1 && !Regex("第.+[季部期]").containsMatchIn(target)) {
-        target = "$target 第${toChineseNum(effSeason)}季"
+    var filtered = animes.filter { anime ->
+      val kind = classifyCandidateKind(anime)
+      when {
+        wantOva -> kind == "ova"
+        isMovieQuery -> kind == "movie" || anime.episodeCount == 1
+        else -> kind == "series"
       }
-      typed.maxByOrNull { anime ->
-        val cleanCandidate = anime.animeTitle.trim()
-          .replace(Regex("\\s*\\([^)]*\\)\\s*$"), "")
-          .replace(Regex("\\s*【[^】]*】.*$"), "")
-        val compareTarget = if (effSeason == 1 && Regex("第一[季部]").containsMatchIn(cleanCandidate)) {
-          "$title 第一季"
-        } else {
-          target
-        }
-        jaroWinkler(compareTarget.lowercase(), cleanCandidate.lowercase())
-      } ?: typed.first()
+    }
+    if (filtered.isEmpty() && wantOva) {
+      filtered = animes.filter { classifyCandidateKind(it) == "series" }
+    }
+    if (filtered.isEmpty()) {
+      filtered = animes
     }
 
-    val episodes = getEpisodes(picked.bangumiId).getOrElse { return Result.failure(it) }
-    val matchedEp = episodes.firstOrNull { ep ->
-      val num = ep.episodeNumber.toDoubleOrNull()
-      num != null && kotlin.math.abs(num - episode) < 1e-4
-    } ?: return Result.success(null)
+    val effSeason = season ?: extractExplicitSeason(title) ?: 1
+    val cleanQuery = cleanCandidateTitle(title)
+    var targetBase = cleanQuery
+    if (effSeason > 1 && extractExplicitSeason(targetBase) == null) {
+      targetBase = "$targetBase 第${toChineseNum(effSeason)}季"
+    }
+    val queryHasExplicitSeason = extractExplicitSeason(targetBase) != null
 
-    return Result.success(
-      DandanMatchResult(
-        episodeId = matchedEp.episodeId,
-        animeTitle = picked.animeTitle,
-        episodeTitle = matchedEp.episodeTitle,
-      ),
-    )
+    val scored = filtered.mapIndexed { idx, anime ->
+      val cleanCand = cleanCandidateTitle(anime.animeTitle)
+      val candSeason = extractExplicitSeason(cleanCand)
+      val compareTarget = if (effSeason == 1 && candSeason == 1 && !queryHasExplicitSeason) {
+        "$cleanQuery 第一季"
+      } else {
+        targetBase
+      }
+      var score = jaroWinkler(compareTarget.lowercase(), cleanCand.lowercase())
+      if (candSeason != null && candSeason != effSeason) {
+        score -= 0.25
+      }
+      Triple(anime, score, idx)
+    }
+
+    val bestScore = scored.maxOfOrNull { it.second } ?: return Result.success(null)
+    if (bestScore < 0.55) return Result.success(null)
+
+    val threshold = if (bestScore >= 0.72) max(0.72, bestScore - 0.06) else (bestScore - 0.03)
+    val selected = scored
+      .sortedWith(compareByDescending<Triple<DanmakuSearchAnime, Double, Int>> { it.second }.thenBy { it.third })
+      .filter { it.second >= threshold }
+      .distinctBy { it.first.bangumiId }
+      .take(MAX_COMPARE_CANDIDATES)
+
+    val resolved = coroutineScope {
+      selected.map { (anime, _, _) ->
+        async(Dispatchers.IO) {
+          val eps = getEpisodes(anime.bangumiId).getOrNull().orEmpty()
+          val matchedEp = if (episode != null) {
+            eps.firstOrNull { ep ->
+              val num = ep.episodeNumber.toDoubleOrNull()
+              num != null && kotlin.math.abs(num - episode) < 1e-4
+            }
+          } else if (eps.size == 1) {
+            eps.first()
+          } else {
+            null
+          }
+          matchedEp?.let { DandanMatchResult(it.episodeId, anime.animeTitle, it.episodeTitle) }
+        }
+      }.awaitAll().filterNotNull()
+    }
+
+    if (resolved.isEmpty()) return Result.success(null)
+    return Result.success(pickBestByDanmakuCount(resolved, chConvert))
+  }
+
+  private fun classifyCandidateKind(anime: DanmakuSearchAnime): String {
+    val t = anime.type.lowercase()
+    val desc = anime.typeDescription.lowercase()
+    val raw = anime.animeTitle
+    val rawLow = raw.lowercase()
+    if (t == "ova" || t == "oad" || desc.contains("ova") || desc.contains("oad")
+      || rawLow.contains("【ova】") || rawLow.contains("【oad】")
+    ) {
+      return "ova"
+    }
+    if (t == "movie" || t == "jpmovie" || t == "电影" || t == "剧场版"
+      || desc.contains("剧场版") || desc.contains("電影") || desc.contains("电影")
+      || raw.contains("【剧场版】") || raw.contains("【电影】") || raw.contains("【電影】")
+    ) {
+      return "movie"
+    }
+    return "series"
+  }
+
+  private fun cleanCandidateTitle(raw: String): String {
+    var s = raw.trim()
+      .replace(BRACKET_TAG_TAIL, "")
+      .replace(FROM_SOURCE_TAIL, "")
+    repeat(3) {
+      val prev = s
+      s = s.replace(ASCII_PAREN_TAIL, "")
+        .replace(CJK_PAREN_TAIL, "")
+      if (s == prev) return@repeat
+    }
+    return s.trim().replace(PUNCT_TAIL, "").trim()
+  }
+
+  private fun extractExplicitSeason(s: String): Int? {
+    SEASON_NUM_CN.find(s)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { return it }
+    SEASON_HAN_CN.find(s)?.groupValues?.getOrNull(1)?.let { cn ->
+      chineseToInt(cn)?.let { return it }
+    }
+    SEASON_EN.find(s)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { return it }
+    return null
+  }
+
+  private fun chineseToInt(cn: String): Int? = when (cn) {
+    "一" -> 1; "二" -> 2; "三" -> 3; "四" -> 4; "五" -> 5
+    "六" -> 6; "七" -> 7; "八" -> 8; "九" -> 9; "十" -> 10
+    else -> null
   }
 
   private fun toChineseNum(n: Int): String = when (n) {

@@ -837,17 +837,15 @@ fun PlayerControls(viewModel: PlayerViewModel, onBackPress: () -> Unit, modifier
     }
     PlayerSheetsHost(viewModel, chapters, currentChapter, onOpenSheet, onOpenPanel)
     PlayerPanelsHost(viewModel, onOpenPanel)
-    if (panelShown == Panels.DanmakuStyle) {
-      DanmakuStylePanelOverlay(
-        enabled = dmEnabled,
-        style = dmStyle,
-        onToggleEnabled = { playerManager.danmaku.setEnabled(it, showToast = false) },
-        onUpdateStyle = playerManager.danmaku::updateStyle,
-        onApplyPreset = playerManager.danmaku::applyPreset,
-        onResetStyle = playerManager.danmaku::resetStyle,
-        onDismissRequest = { onOpenPanel(Panels.None) },
-      )
-    }
+    DanmakuStylePanelOverlay(
+      visible = panelShown == Panels.DanmakuStyle,
+      enabled = dmEnabled,
+      style = dmStyle,
+      onToggleEnabled = { playerManager.danmaku.setEnabled(it, showToast = false) },
+      onUpdateStyle = playerManager.danmaku::updateStyle,
+      onResetStyle = playerManager.danmaku::resetStyle,
+      onDismissRequest = { onOpenPanel(Panels.None) },
+    )
   }
 }
 
@@ -875,8 +873,8 @@ private fun PlayerSheetsHost(
   val skipOp by playerManager.chapterSkip.skipOp.collectAsState()
   val skipEd by playerManager.chapterSkip.skipEd.collectAsState()
   val skipPreview by playerManager.chapterSkip.skipPreview.collectAsState()
-  val customOpNames by playerManager.chapterSkip.customOpNames.collectAsState()
-  val customEdNames by playerManager.chapterSkip.customEdNames.collectAsState()
+  val opNames by playerManager.chapterSkip.opNames.collectAsState()
+  val edNames by playerManager.chapterSkip.edNames.collectAsState()
   val detectedSkipChapters by playerManager.chapterSkip.detectedChapters.collectAsState()
   val playlist by playerManager.playlist.collectAsState()
 
@@ -907,14 +905,15 @@ private fun PlayerSheetsHost(
     skipOp = skipOp,
     skipEd = skipEd,
     skipPreview = skipPreview,
-    customOpNames = customOpNames,
-    customEdNames = customEdNames,
+    opNames = opNames,
+    edNames = edNames,
     detectedSkipChapters = detectedSkipChapters,
     onChapterSkipModeChange = playerManager.chapterSkip::setMode,
     onSkipOpChange = playerManager.chapterSkip::setSkipOp,
     onSkipEdChange = playerManager.chapterSkip::setSkipEd,
     onSkipPreviewChange = playerManager.chapterSkip::setSkipPreview,
-    onSaveCustomSkipNames = playerManager.chapterSkip::setCustomNames,
+    onSaveChapterNames = playerManager.chapterSkip::setChapterNames,
+    onResetChapterNames = playerManager.chapterSkip::resetChapterNames,
     // Playlist sheet
     playlist = playlist,
     onSelectPlaylistIndex = playerManager::playPlaylistIndex,

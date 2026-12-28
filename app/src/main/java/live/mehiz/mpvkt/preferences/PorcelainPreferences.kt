@@ -57,7 +57,7 @@ enum class ChapterSkipMode(val title: String, val shortLabel: String) {
 enum class BangumiSyncMode(val title: String, val shortLabel: String) {
   Prompt("询问", "询问"),
   Auto("自动", "自动"),
-  Off("手动", "手动"),
+  Off("关闭", "关"),
 }
 
 @Inject
@@ -71,6 +71,9 @@ class PorcelainPreferences(preferenceStore: PreferenceStore) {
   val skipOp = preferenceStore.getBoolean("porcelain_skip_op", true)
   val skipEd = preferenceStore.getBoolean("porcelain_skip_ed", true)
   val skipPreview = preferenceStore.getBoolean("porcelain_skip_preview", false)
+  val skipOpNames = preferenceStore.getString("porcelain_skip_op_names", DEFAULT_OP_CHAPTER_NAMES)
+  val skipEdNames = preferenceStore.getString("porcelain_skip_ed_names", DEFAULT_ED_CHAPTER_NAMES)
+  // Legacy keys kept solely for one-time migration into skipOpNames / skipEdNames
   val customOpNames = preferenceStore.getString("porcelain_skip_custom_op", "")
   val customEdNames = preferenceStore.getString("porcelain_skip_custom_ed", "")
 
@@ -84,7 +87,7 @@ class PorcelainPreferences(preferenceStore: PreferenceStore) {
   val danmakuDisplayArea = preferenceStore.getFloat("porcelain_dm_display_area", 0.72f)
   val danmakuScrollSeconds = preferenceStore.getInt("porcelain_dm_scroll_seconds", 12)
   val danmakuOutline = preferenceStore.getFloat("porcelain_dm_outline", 1.0f)
-  val danmakuShadow = preferenceStore.getFloat("porcelain_dm_shadow", 0.5f)
+  val danmakuShadow = preferenceStore.getFloat("porcelain_dm_shadow", 1.0f)
   val danmakuMaxOnScreen = preferenceStore.getInt("porcelain_dm_max_screen", 0)
   val danmakuBold = preferenceStore.getBoolean("porcelain_dm_bold", true)
   val danmakuBlockTop = preferenceStore.getBoolean("porcelain_dm_block_top", false)
@@ -102,6 +105,8 @@ class PorcelainPreferences(preferenceStore: PreferenceStore) {
   val bangumiUsername = preferenceStore.getString("porcelain_bgm_username", "")
   val bangumiNickname = preferenceStore.getString("porcelain_bgm_nickname", "")
   val bangumiSyncMode = preferenceStore.getEnum("porcelain_bgm_sync_mode", BangumiSyncMode.Prompt)
+  val bangumiPromptTimeoutSec = preferenceStore.getInt("porcelain_bgm_prompt_timeout_sec", DEFAULT_BANGUMI_PROMPT_TIMEOUT_SEC)
+  val bangumiRemainingSec = preferenceStore.getInt("porcelain_bgm_remaining_sec", DEFAULT_BANGUMI_REMAINING_SEC)
   val bangumiApiServer = preferenceStore.getString("porcelain_bgm_api_server", DEFAULT_BANGUMI_API)
 
   fun resolveBangumiApiBaseUrl(): String =
@@ -138,6 +143,10 @@ class PorcelainPreferences(preferenceStore: PreferenceStore) {
   companion object {
     const val DEFAULT_BANGUMI_API = "https://api.bgm.tv"
     const val DEFAULT_DANMAKU_API = "https://danmaku-api.152468.xyz"
+    const val DEFAULT_BANGUMI_PROMPT_TIMEOUT_SEC = 5
+    const val DEFAULT_BANGUMI_REMAINING_SEC = 90
+    const val DEFAULT_OP_CHAPTER_NAMES = "OP, Opening, Intro, Title Sequence, NCOP, 片头, 片頭, 主题曲, 主題曲, オープニング"
+    const val DEFAULT_ED_CHAPTER_NAMES = "ED, Ending, Outro, Credits, Closing, NCED, 片尾, 职员表, 職員表, エンディング"
 
     private fun isLocalOrPrivateHost(hostWithPort: String): Boolean {
       val host = hostWithPort.lowercase().substringBefore(':')

@@ -19,6 +19,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.roundToInt
 
 class DanmakuManager(
   private val context: Context,
@@ -44,6 +45,7 @@ class DanmakuManager(
   private var currentHistoryKey: String = ""
   private var rawComments: List<DanmakuItem> = emptyList()
   private var currentEpisodeId: Long? = null
+  @Volatile private var pendingBangumiFallback: Triple<String, Int?, Double?>? = null
 
   private val _enabled = MutableStateFlow(preferences.danmakuEnabled.get())
   val enabled = _enabled.asStateFlow()
@@ -122,9 +124,9 @@ class DanmakuManager(
     opacity = preferences.danmakuOpacity.get().coerceIn(0.15f, 1.0f),
     displayArea = preferences.danmakuDisplayArea.get().coerceIn(0.20f, 1.0f),
     scrollSeconds = preferences.danmakuScrollSeconds.get().coerceIn(6, 20),
-    outline = preferences.danmakuOutline.get().coerceIn(0f, 3.5f),
-    shadow = preferences.danmakuShadow.get().coerceIn(0f, 2.5f),
-    maxOnScreen = preferences.danmakuMaxOnScreen.get().coerceAtLeast(0),
+    outline = preferences.danmakuOutline.get().roundToInt().coerceIn(0, 4).toFloat(),
+    shadow = preferences.danmakuShadow.get().roundToInt().coerceIn(0, 3).toFloat(),
+    maxOnScreen = preferences.danmakuMaxOnScreen.get().let { if (it <= 0 || it >= 120) 0 else it.coerceIn(15, 119) },
     bold = preferences.danmakuBold.get(),
     blockTop = preferences.danmakuBlockTop.get(),
     blockBottom = preferences.danmakuBlockBottom.get(),
@@ -190,10 +192,6 @@ class DanmakuManager(
     }
   }
 
-  fun applyPreset(preset: DanmakuPreset) {
-    updateStyle(preset.apply)
-  }
-
   fun resetStyle() {
     updateStyle { DanmakuStyleConfig() }
   }
@@ -207,6 +205,7 @@ class DanmakuManager(
     currentHistoryKey = ""
     rawComments = emptyList()
     currentEpisodeId = null
+    pendingBangumiFallback = null
     _comments.value = emptyList()
     _sourceInfo.value = null
     _loading.value = false
@@ -303,6 +302,7 @@ class DanmakuManager(
     currentHistoryKey = resolvedKey
     rawComments = emptyList()
     currentEpisodeId = null
+    pendingBangumiFallback = null
     _comments.value = emptyList()
     _sourceInfo.value = null
     _timeOffsetSec.value = 0f
@@ -356,12 +356,23 @@ class DanmakuManager(
           animeTitle = cached.animeTitle,
           episodeTitle = cached.episodeTitle,
           saveHistory = false,
+          requireNonEmpty = true,
         )
         if (ok) return@launch
       }
 
-      // 3. Hash match (first 16 MiB in 64 KiB chunks) + cleaned filename
+      // 3. Primary online match: search by parsed title across compatible sources & pick highest danmaku count
       val parsed = SmartTitleParser.parse(fileName)
+      val epNum = parsed.episodeNumber?.toDoubleOrNull()
+      val seasonNum = SmartTitleParser.extractSeason(fileName)
+      val chConvert = _style.value.chConvert
+      val hasUsableTitle = parsed.animeName.isNotBlank() && !parsed.animeName.all { it.isDigit() }
+      if (hasUsableTitle && gen == loadGeneration.get()) {
+        val bestTitle = api.matchByTitleBest(parsed.animeName, seasonNum, epNum, chConvert).getOrNull()
+        if (bestTitle != null && activateBestMatch(gen, bestTitle)) return@launch
+      }
+
+      // 4. Fallback: hash match (first 16 MiB in 64 KiB chunks) + multi-match danmaku count comparison
       val hash = api.computeVideoHash(context, uri, filePath)
       if (gen != loadGeneration.get()) return@launch
 
@@ -371,36 +382,19 @@ class DanmakuManager(
         } else {
           parsed.animeName.ifBlank { fileName }
         }
-        val hashRes = api.matchByHash(cleanHintName, hash)
-        val matched = hashRes.getOrNull()
-        if (matched != null && gen == loadGeneration.get()) {
-          val ok = fetchAndActivateEpisode(
-            gen = gen,
-            episodeId = matched.episodeId,
-            animeTitle = matched.animeTitle,
-            episodeTitle = matched.episodeTitle,
-            saveHistory = true,
-          )
-          if (ok) return@launch
+        val hashMatches = api.matchAllByHash(cleanHintName, hash).getOrNull().orEmpty()
+        if (hashMatches.isNotEmpty() && gen == loadGeneration.get()) {
+          val bestHash = api.pickBestByDanmakuCount(hashMatches, chConvert)
+          if (bestHash != null && activateBestMatch(gen, bestHash)) return@launch
         }
       }
 
-      // 4. Fallback: search by parsed title + episode number
-      val epNum = parsed.episodeNumber?.toDoubleOrNull()
-      val seasonNum = SmartTitleParser.extractSeason(fileName)
-      if (parsed.animeName.isNotBlank() && epNum != null && gen == loadGeneration.get()) {
-        val titleRes = api.matchByTitle(parsed.animeName, seasonNum, epNum)
-        val matched = titleRes.getOrNull()
-        if (matched != null && gen == loadGeneration.get()) {
-          val ok = fetchAndActivateEpisode(
-            gen = gen,
-            episodeId = matched.episodeId,
-            animeTitle = matched.animeTitle,
-            episodeTitle = matched.episodeTitle,
-            saveHistory = true,
-          )
-          if (ok) return@launch
-        }
+      // 5. Consume stashed Bangumi Chinese title fallback if it arrived while steps 3-4 were running
+      val stashed = pendingBangumiFallback
+      if (stashed != null && gen == loadGeneration.get()) {
+        pendingBangumiFallback = null
+        val bestBgm = api.matchByTitleBest(stashed.first, stashed.second, stashed.third, chConvert).getOrNull()
+        if (bestBgm != null && activateBestMatch(gen, bestBgm)) return@launch
       }
 
       if (gen == loadGeneration.get()) {
@@ -416,24 +410,19 @@ class DanmakuManager(
    */
   fun onBangumiChineseTitleFallback(chineseTitle: String, season: Int?, episode: Double?) {
     if (!preferences.danmakuAutoLoad.get()) return
-    if (chineseTitle.isBlank() || episode == null) return
+    if (chineseTitle.isBlank()) return
     if (_sourceInfo.value != null) return // Already matched!
+    if (_loading.value) {
+      pendingBangumiFallback = Triple(chineseTitle, season, episode)
+      return
+    }
     val gen = loadGeneration.get()
     scope.launch(Dispatchers.IO) {
       if (!preferences.danmakuAutoLoad.get() || _sourceInfo.value != null || gen != loadGeneration.get()) return@launch
       _loading.value = true
       _statusMessage.value = "匹配弹幕中…"
-      val matched = api.matchByTitle(chineseTitle, season, episode).getOrNull()
-      if (matched != null && gen == loadGeneration.get() && _sourceInfo.value == null) {
-        val ok = fetchAndActivateEpisode(
-          gen = gen,
-          episodeId = matched.episodeId,
-          animeTitle = matched.animeTitle,
-          episodeTitle = matched.episodeTitle,
-          saveHistory = true,
-        )
-        if (ok) return@launch
-      }
+      val best = api.matchByTitleBest(chineseTitle, season, episode, _style.value.chConvert).getOrNull()
+      if (best != null && _sourceInfo.value == null && activateBestMatch(gen, best)) return@launch
       if (gen == loadGeneration.get() && _sourceInfo.value == null) {
         _loading.value = false
         _statusMessage.value = "未匹配到弹幕"
@@ -526,56 +515,83 @@ class DanmakuManager(
     }
   }
 
+  private suspend fun activateBestMatch(gen: Int, best: DandanBestMatchResult): Boolean =
+    activatePrefetchedEpisode(
+      gen = gen,
+      episodeId = best.episodeId,
+      animeTitle = best.animeTitle,
+      episodeTitle = best.episodeTitle,
+      list = best.comments,
+      saveHistory = true,
+    )
+
+  private suspend fun activatePrefetchedEpisode(
+    gen: Int,
+    episodeId: Long,
+    animeTitle: String,
+    episodeTitle: String,
+    list: List<DanmakuItem>,
+    saveHistory: Boolean,
+  ): Boolean {
+    if (gen != loadGeneration.get()) return false
+    val activeServer = preferences.resolveDanmakuApiBaseUrl()
+    pendingBangumiFallback = null
+    rawComments = list
+    currentEpisodeId = episodeId
+    publishComments(list, _style.value.mergeDuplicates)
+    _sourceInfo.value = DanmakuSourceInfo(
+      sourceType = "dandanplay",
+      animeTitle = animeTitle,
+      episodeTitle = episodeTitle,
+      episodeId = episodeId,
+      totalCount = list.size,
+    )
+    _loading.value = false
+    _statusMessage.value = if (list.isEmpty()) {
+      "暂无弹幕"
+    } else {
+      "已加载 ${list.size} 条"
+    }
+    val baseKey = currentHistoryKey.ifBlank { historyKey(currentFileName) }
+    if (saveHistory && list.isNotEmpty() && baseKey.isNotBlank()) {
+      val scopedKey = serverScopedHistoryKey(baseKey, activeServer)
+      saveHistoryEntry(
+        scopedKey,
+        DanmakuHistoryEntry(
+          episodeId = episodeId,
+          animeTitle = animeTitle,
+          episodeTitle = episodeTitle,
+          updatedAt = System.currentTimeMillis(),
+          apiServer = activeServer,
+        ),
+      )
+    }
+    withContext(Dispatchers.Main) {
+      if (list.isNotEmpty()) onToast("弹幕 ${list.size} 条")
+    }
+    return true
+  }
+
   private suspend fun fetchAndActivateEpisode(
     gen: Int,
     episodeId: Long,
     animeTitle: String,
     episodeTitle: String,
     saveHistory: Boolean,
+    requireNonEmpty: Boolean = false,
   ): Boolean {
-    val activeServer = preferences.resolveDanmakuApiBaseUrl()
     val res = api.fetchComments(episodeId, _style.value.chConvert)
     if (gen != loadGeneration.get()) return false
     return res.fold(
       onSuccess = { list ->
-        rawComments = list
-        currentEpisodeId = episodeId
-        publishComments(list, _style.value.mergeDuplicates)
-        _sourceInfo.value = DanmakuSourceInfo(
-          sourceType = "dandanplay",
-          animeTitle = animeTitle,
-          episodeTitle = episodeTitle,
-          episodeId = episodeId,
-          totalCount = list.size,
-        )
-        _loading.value = false
-        _statusMessage.value = if (list.isEmpty()) {
-          "暂无弹幕"
-        } else {
-          "已加载 ${list.size} 条"
-        }
-        val baseKey = currentHistoryKey.ifBlank { historyKey(currentFileName) }
-        if (saveHistory && baseKey.isNotBlank()) {
-          val scopedKey = serverScopedHistoryKey(baseKey, activeServer)
-          saveHistoryEntry(
-            scopedKey,
-            DanmakuHistoryEntry(
-              episodeId = episodeId,
-              animeTitle = animeTitle,
-              episodeTitle = episodeTitle,
-              updatedAt = System.currentTimeMillis(),
-              apiServer = activeServer,
-            ),
-          )
-        }
-        withContext(Dispatchers.Main) {
-          if (list.isNotEmpty()) onToast("弹幕 ${list.size} 条")
-        }
-        true
+        if (requireNonEmpty && list.isEmpty()) return@fold false
+        activatePrefetchedEpisode(gen, episodeId, animeTitle, episodeTitle, list, saveHistory)
       },
       onFailure = { e ->
-        _loading.value = false
-        _statusMessage.value = e.message ?: "弹幕加载失败"
+        if (!requireNonEmpty) {
+          _loading.value = false
+          _statusMessage.value = e.message ?: "弹幕加载失败"
+        }
         false
       },
     )

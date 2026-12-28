@@ -44,8 +44,8 @@ class ChapterSkipManager(
   val skipOp: StateFlow<Boolean> = preferences.skipOp.stateIn(scope)
   val skipEd: StateFlow<Boolean> = preferences.skipEd.stateIn(scope)
   val skipPreview: StateFlow<Boolean> = preferences.skipPreview.stateIn(scope)
-  val customOpNames: StateFlow<String> = preferences.customOpNames.stateIn(scope)
-  val customEdNames: StateFlow<String> = preferences.customEdNames.stateIn(scope)
+  val opNames: StateFlow<String>
+  val edNames: StateFlow<String>
 
   private val _detectedChapters = MutableStateFlow<List<DetectedSkipChapter>>(emptyList())
   val detectedChapters = _detectedChapters.asStateFlow()
@@ -60,8 +60,12 @@ class ChapterSkipManager(
   private var undoClearJob: Job? = null
 
   init {
-    combine(playback.chapters, playback.duration, customOpNames, customEdNames) { chapters, duration, opNames, edNames ->
-      detectChapters(chapters, duration, opNames, edNames)
+    migrateLegacyNames()
+    opNames = preferences.skipOpNames.stateIn(scope)
+    edNames = preferences.skipEdNames.stateIn(scope)
+
+    combine(playback.chapters, playback.duration, opNames, edNames) { chapters, duration, opList, edList ->
+      detectChapters(chapters, duration, opList, edList)
     }.onEach { detected ->
       _detectedChapters.value = detected
     }.launchIn(scope)
@@ -108,10 +112,37 @@ class ChapterSkipManager(
   fun setSkipEd(enabled: Boolean) = preferences.skipEd.set(enabled)
   fun setSkipPreview(enabled: Boolean) = preferences.skipPreview.set(enabled)
 
-  fun setCustomNames(opRaw: String, edRaw: String) {
+  private fun migrateLegacyNames() {
+    if (!preferences.skipOpNames.isSet()) {
+      val legacy = preferences.customOpNames.get().trim()
+      val merged = if (legacy.isNotEmpty()) {
+        PorcelainPreferences.normalizeCustomChapterNames("$legacy, ${PorcelainPreferences.DEFAULT_OP_CHAPTER_NAMES}")
+      } else {
+        PorcelainPreferences.DEFAULT_OP_CHAPTER_NAMES
+      }
+      preferences.skipOpNames.set(merged)
+    }
+    if (!preferences.skipEdNames.isSet()) {
+      val legacy = preferences.customEdNames.get().trim()
+      val merged = if (legacy.isNotEmpty()) {
+        PorcelainPreferences.normalizeCustomChapterNames("$legacy, ${PorcelainPreferences.DEFAULT_ED_CHAPTER_NAMES}")
+      } else {
+        PorcelainPreferences.DEFAULT_ED_CHAPTER_NAMES
+      }
+      preferences.skipEdNames.set(merged)
+    }
+  }
+
+  fun setChapterNames(opRaw: String, edRaw: String) {
     handledIndices.clear()
-    preferences.customOpNames.set(PorcelainPreferences.normalizeCustomChapterNames(opRaw))
-    preferences.customEdNames.set(PorcelainPreferences.normalizeCustomChapterNames(edRaw))
+    preferences.skipOpNames.set(PorcelainPreferences.normalizeCustomChapterNames(opRaw))
+    preferences.skipEdNames.set(PorcelainPreferences.normalizeCustomChapterNames(edRaw))
+  }
+
+  fun resetChapterNames() {
+    handledIndices.clear()
+    preferences.skipOpNames.set(PorcelainPreferences.DEFAULT_OP_CHAPTER_NAMES)
+    preferences.skipEdNames.set(PorcelainPreferences.DEFAULT_ED_CHAPTER_NAMES)
   }
 
   fun skipActive() {
@@ -185,23 +216,44 @@ class ChapterSkipManager(
   }
 
   companion object {
-    private val opExactRegex = Regex("""^op([\s\d._\-:]+|$)""")
-    private val opParenRegex = Regex("""^op\d*\s*[\-(（【]""")
-    private val opWordRegex = Regex("""\b(opening|intro|title\s*sequence)\b""")
-    private val edExactRegex = Regex("""^ed([\s\d._\-:]+|$)""")
-    private val edParenRegex = Regex("""^ed\d*\s*[\-(（【]""")
-    private val edWordRegex = Regex("""\b(ending|outro|credits?|closing)\b""")
     private val nextEpRegex = Regex("""next\s+ep(isode)?""")
+    private val whitespaceRegex = Regex("""\s+""")
+
+    private class KeywordMatcher(
+      private val substring: String?,
+      private val regex: Regex?,
+    ) {
+      fun matches(lowTitle: String): Boolean =
+        if (substring != null) lowTitle.contains(substring) else regex!!.containsMatchIn(lowTitle)
+    }
+
+    private fun compileMatchers(raw: String): List<KeywordMatcher> =
+      PorcelainPreferences.parseCustomChapterNames(raw).mapNotNull { kw ->
+        val k = kw.lowercase(Locale.ROOT)
+        if (k.isEmpty()) return@mapNotNull null
+        if (k.any { it.code >= 128 }) {
+          KeywordMatcher(substring = k, regex = null)
+        } else {
+          val escaped = whitespaceRegex.split(k).filter { it.isNotEmpty() }.joinToString("""\s+""") { Regex.escape(it) }
+          val pattern = when {
+            k.length <= 3 -> """(?<![a-z])$escaped\d*(?![a-z])"""
+            k == "credits" || k == "credit" -> """(?<![a-z])credits?(?![a-z])"""
+            k == "ncop" || k == "nced" -> """(?<![a-z])$escaped"""
+            else -> """(?<![a-z])$escaped(?![a-z])"""
+          }
+          KeywordMatcher(substring = null, regex = Regex(pattern))
+        }
+      }
 
     fun detectChapters(
       chapters: List<Segment>,
       durationSec: Int,
-      customOpNames: String = "",
-      customEdNames: String = "",
+      opNames: String = PorcelainPreferences.DEFAULT_OP_CHAPTER_NAMES,
+      edNames: String = PorcelainPreferences.DEFAULT_ED_CHAPTER_NAMES,
     ): List<DetectedSkipChapter> {
       if (chapters.isEmpty()) return emptyList()
-      val opKeywords = PorcelainPreferences.parseCustomChapterNames(customOpNames).map { it.lowercase(Locale.ROOT) }
-      val edKeywords = PorcelainPreferences.parseCustomChapterNames(customEdNames).map { it.lowercase(Locale.ROOT) }
+      val opMatchers = compileMatchers(opNames)
+      val edMatchers = compileMatchers(edNames)
       val out = mutableListOf<DetectedSkipChapter>()
       for (i in chapters.indices) {
         val seg = chapters[i]
@@ -212,7 +264,7 @@ class ChapterSkipManager(
           durationSec
         }
         val segDur = end - start
-        val kind = classifyTitle(seg.name, start, segDur, durationSec, opKeywords, edKeywords) ?: continue
+        val kind = classifyTitle(seg.name, start, segDur, durationSec, opMatchers, edMatchers) ?: continue
         out.add(
           DetectedSkipChapter(
             index = i,
@@ -232,57 +284,43 @@ class ChapterSkipManager(
       startSec: Int,
       segDur: Int,
       durationSec: Int,
-      opKeywords: List<String>,
-      edKeywords: List<String>,
+      opMatchers: List<KeywordMatcher>,
+      edMatchers: List<KeywordMatcher>,
     ): SkipChapterKind? {
       val trimmed = title.trim()
       if (trimmed.isEmpty()) return null
       val low = trimmed.lowercase(Locale.ROOT)
 
-      // Custom OP / ED chapter names take priority (guard against skipping full episode)
-      if (segDur >= 5 && (durationSec <= 0 || segDur <= durationSec * 0.50f)) {
-        if (opKeywords.any { low.contains(it) }) return SkipChapterKind.OP
-        if (edKeywords.any { low.contains(it) }) return SkipChapterKind.ED
+      // Guard against ultra-short markers or main story segments
+      if (segDur < 5 || segDur > 300) return null
+      if (durationSec > 0 && segDur > durationSec * 0.50f) return null
+
+      // Preview / Next Episode (latter half)
+      if (segDur >= 10) {
+        val isPreview = low.contains("preview") ||
+          nextEpRegex.containsMatchIn(low) ||
+          trimmed.contains("预告") ||
+          trimmed.contains("預告") ||
+          trimmed.contains("次回")
+        if (isPreview && (durationSec <= 0 || startSec >= durationSec * 0.55f)) {
+          return SkipChapterKind.Preview
+        }
       }
 
-      if (segDur < 15 || segDur > 240) return null
-      if (durationSec > 0 && segDur > durationSec * 0.45f) return null
-
-      val isPreview = low.contains("preview") ||
-        nextEpRegex.containsMatchIn(low) ||
-        trimmed.contains("预告") ||
-        trimmed.contains("預告") ||
-        trimmed.contains("次回")
-      if (isPreview && (durationSec <= 0 || startSec >= durationSec * 0.55f)) {
-        return SkipChapterKind.Preview
+      // Editable OP / ED keyword lists (position-aware priority)
+      return if (durationSec > 0 && startSec >= durationSec * 0.55f) {
+        when {
+          edMatchers.any { it.matches(low) } -> SkipChapterKind.ED
+          opMatchers.any { it.matches(low) } -> SkipChapterKind.OP
+          else -> null
+        }
+      } else {
+        when {
+          opMatchers.any { it.matches(low) } -> SkipChapterKind.OP
+          edMatchers.any { it.matches(low) } -> SkipChapterKind.ED
+          else -> null
+        }
       }
-
-      val isOp = opExactRegex.matches(low) ||
-        opParenRegex.containsMatchIn(low) ||
-        opWordRegex.containsMatchIn(low) ||
-        low.startsWith("ncop") ||
-        trimmed.contains("片头") ||
-        trimmed.contains("片頭") ||
-        trimmed.contains("主题曲") ||
-        trimmed.contains("主題曲") ||
-        trimmed.contains("オープニング")
-      if (isOp && (durationSec <= 0 || startSec <= durationSec * 0.55f)) {
-        return SkipChapterKind.OP
-      }
-
-      val isEd = edExactRegex.matches(low) ||
-        edParenRegex.containsMatchIn(low) ||
-        edWordRegex.containsMatchIn(low) ||
-        low.startsWith("nced") ||
-        trimmed.contains("片尾") ||
-        trimmed.contains("职员表") ||
-        trimmed.contains("職員表") ||
-        trimmed.contains("エンディング")
-      if (isEd && (durationSec <= 0 || startSec >= durationSec * 0.40f)) {
-        return SkipChapterKind.ED
-      }
-
-      return null
     }
   }
 }

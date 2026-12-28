@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -31,6 +33,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,8 +42,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import kotlinx.coroutines.launch
@@ -81,6 +88,8 @@ object PorcelainSettingsScreen : Screen {
     val bgmUsername by prefs.bangumiUsername.collectAsState()
     val bgmNickname by prefs.bangumiNickname.collectAsState()
     val bgmSyncMode by prefs.bangumiSyncMode.collectAsState()
+    val bgmPromptTimeoutSec by prefs.bangumiPromptTimeoutSec.collectAsState()
+    val bgmRemainingSec by prefs.bangumiRemainingSec.collectAsState()
     val bgmApiServer by prefs.bangumiApiServer.collectAsState()
 
     var serverInput by remember(dmApiServer) { mutableStateOf(dmApiServer) }
@@ -214,6 +223,30 @@ object PorcelainSettingsScreen : Screen {
               selected = bgmSyncMode,
               onSelect = prefs.bangumiSyncMode::set,
             )
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              NumericSettingField(
+                label = "提示时长",
+                placeholder = "0 不消失",
+                value = bgmPromptTimeoutSec,
+                range = 0..300,
+                defaultValue = PorcelainPreferences.DEFAULT_BANGUMI_PROMPT_TIMEOUT_SEC,
+                onCommit = prefs.bangumiPromptTimeoutSec::set,
+                modifier = Modifier.weight(1f),
+              )
+              NumericSettingField(
+                label = "片尾提前弹出",
+                placeholder = "${PorcelainPreferences.DEFAULT_BANGUMI_REMAINING_SEC}",
+                value = bgmRemainingSec,
+                range = 5..600,
+                defaultValue = PorcelainPreferences.DEFAULT_BANGUMI_REMAINING_SEC,
+                onCommit = prefs.bangumiRemainingSec::set,
+                modifier = Modifier.weight(1f),
+              )
+            }
 
             HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
 
@@ -443,4 +476,65 @@ object PorcelainSettingsScreen : Screen {
       }
     }
   }
+}
+
+@Composable
+private fun NumericSettingField(
+  label: String,
+  placeholder: String,
+  value: Int,
+  range: IntRange,
+  defaultValue: Int,
+  onCommit: (Int) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val focusManager = LocalFocusManager.current
+  var text by remember { mutableStateOf(value.toString()) }
+  var focused by remember { mutableStateOf(false) }
+
+  LaunchedEffect(value, focused) {
+    if (!focused) {
+      text = value.toString()
+    }
+  }
+
+  fun commit() {
+    val parsed = text.toIntOrNull()
+    val clamped = (parsed ?: defaultValue).coerceIn(range)
+    text = clamped.toString()
+    if (clamped != value) onCommit(clamped)
+  }
+
+  OutlinedTextField(
+    value = text,
+    onValueChange = { raw ->
+      val digits = raw.filter(Char::isDigit).take(3)
+      text = digits
+      val n = digits.toIntOrNull()
+      if (n != null && n in range && n != value) {
+        onCommit(n)
+      }
+    },
+    label = { Text(label) },
+    placeholder = { Text(placeholder) },
+    suffix = { Text("秒") },
+    singleLine = true,
+    keyboardOptions = KeyboardOptions(
+      keyboardType = KeyboardType.Number,
+      imeAction = ImeAction.Done,
+    ),
+    keyboardActions = KeyboardActions(
+      onDone = {
+        commit()
+        focusManager.clearFocus()
+      },
+    ),
+    modifier = modifier.onFocusChanged { state ->
+      if (focused && !state.isFocused) {
+        commit()
+      }
+      focused = state.isFocused
+    },
+    shape = RoundedCornerShape(10.dp),
+  )
 }

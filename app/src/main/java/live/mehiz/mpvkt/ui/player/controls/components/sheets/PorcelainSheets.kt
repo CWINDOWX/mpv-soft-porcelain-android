@@ -52,6 +52,7 @@ import live.mehiz.mpvkt.bangumi.BangumiLibrarySnapshot
 import live.mehiz.mpvkt.bangumi.BangumiLibraryStore
 import live.mehiz.mpvkt.preferences.ChapterSkipMode
 import live.mehiz.mpvkt.preferences.MobileShaderPreset
+import live.mehiz.mpvkt.preferences.PorcelainPreferences
 import live.mehiz.mpvkt.presentation.components.PlayerSheet
 import live.mehiz.mpvkt.ui.home.SmartTitleParser
 import live.mehiz.mpvkt.ui.player.manager.DetectedSkipChapter
@@ -173,21 +174,27 @@ fun ChapterSkipSheet(
   skipOp: Boolean,
   skipEd: Boolean,
   skipPreview: Boolean,
-  customOpNames: String,
-  customEdNames: String,
+  opNames: String,
+  edNames: String,
   detectedChapters: List<DetectedSkipChapter>,
   onModeChange: (ChapterSkipMode) -> Unit,
   onSkipOpChange: (Boolean) -> Unit,
   onSkipEdChange: (Boolean) -> Unit,
   onSkipPreviewChange: (Boolean) -> Unit,
-  onSaveCustomNames: (String, String) -> Unit,
+  onSaveChapterNames: (String, String) -> Unit,
+  onResetChapterNames: () -> Unit,
   onDismissRequest: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val cs = MaterialTheme.colorScheme
   var customExpanded by remember { mutableStateOf(false) }
-  var opInput by remember(customOpNames) { mutableStateOf(customOpNames) }
-  var edInput by remember(customEdNames) { mutableStateOf(customEdNames) }
+  var opInput by remember(opNames) { mutableStateOf(opNames) }
+  var edInput by remember(edNames) { mutableStateOf(edNames) }
+  val isCustomized = opNames != PorcelainPreferences.DEFAULT_OP_CHAPTER_NAMES ||
+    edNames != PorcelainPreferences.DEFAULT_ED_CHAPTER_NAMES
+  val canReset = isCustomized ||
+    opInput.trim() != PorcelainPreferences.DEFAULT_OP_CHAPTER_NAMES ||
+    edInput.trim() != PorcelainPreferences.DEFAULT_ED_CHAPTER_NAMES
 
   PlayerSheet(onDismissRequest = onDismissRequest, modifier = modifier) {
     Column(
@@ -235,8 +242,7 @@ fun ChapterSkipSheet(
       SkipToggleRow("跳过片尾", skipEd, onSkipEdChange)
       SkipToggleRow("跳过预告", skipPreview, onSkipPreviewChange)
 
-      // Collapsible custom chapter names editor
-      val hasCustomNames = customOpNames.isNotBlank() || customEdNames.isNotBlank()
+      // Collapsible chapter names editor (pre-filled with editable built-in defaults)
       Column(
         modifier = Modifier
           .fillMaxWidth()
@@ -253,7 +259,7 @@ fun ChapterSkipSheet(
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
           Text(
-            text = "自定义章节名",
+            text = "章节名匹配",
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
             color = cs.onSurface,
@@ -263,10 +269,10 @@ fun ChapterSkipSheet(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
           ) {
             Text(
-              text = if (hasCustomNames) "已设置" else "未设置",
+              text = if (isCustomized) "已修改" else "默认",
               style = MaterialTheme.typography.labelMedium,
-              color = if (hasCustomNames) cs.primary else cs.onSurfaceVariant,
-              fontWeight = if (hasCustomNames) FontWeight.SemiBold else FontWeight.Normal,
+              color = if (isCustomized) cs.primary else cs.onSurfaceVariant,
+              fontWeight = if (isCustomized) FontWeight.SemiBold else FontWeight.Normal,
             )
             Icon(
               imageVector = if (customExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
@@ -283,7 +289,8 @@ fun ChapterSkipSheet(
             onValueChange = { opInput = it },
             label = { Text("片头章节名") },
             placeholder = { Text("逗号分隔") },
-            singleLine = true,
+            minLines = 2,
+            maxLines = 3,
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(10.dp),
           )
@@ -292,7 +299,8 @@ fun ChapterSkipSheet(
             onValueChange = { edInput = it },
             label = { Text("片尾章节名") },
             placeholder = { Text("逗号分隔") },
-            singleLine = true,
+            minLines = 2,
+            maxLines = 3,
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(10.dp),
           )
@@ -301,7 +309,13 @@ fun ChapterSkipSheet(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             Button(
-              onClick = { onSaveCustomNames(opInput, edInput) },
+              onClick = {
+                val normOp = PorcelainPreferences.normalizeCustomChapterNames(opInput)
+                val normEd = PorcelainPreferences.normalizeCustomChapterNames(edInput)
+                opInput = normOp
+                edInput = normEd
+                onSaveChapterNames(normOp, normEd)
+              },
               modifier = Modifier.weight(1f),
               shape = RoundedCornerShape(10.dp),
             ) {
@@ -309,14 +323,14 @@ fun ChapterSkipSheet(
             }
             OutlinedButton(
               onClick = {
-                opInput = ""
-                edInput = ""
-                onSaveCustomNames("", "")
+                opInput = PorcelainPreferences.DEFAULT_OP_CHAPTER_NAMES
+                edInput = PorcelainPreferences.DEFAULT_ED_CHAPTER_NAMES
+                onResetChapterNames()
               },
-              enabled = opInput.isNotBlank() || edInput.isNotBlank() || hasCustomNames,
+              enabled = canReset,
               shape = RoundedCornerShape(10.dp),
             ) {
-              Text("清空")
+              Text("恢复默认")
             }
           }
         }
